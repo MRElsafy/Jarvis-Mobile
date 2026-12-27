@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Mobile</title>
+<style>
+body{margin:0;background:#02070d;color:#bfefff;font-family:Arial;text-align:center;padding:20px}
+h1{letter-spacing:6px;color:#35d3ff;font-size:22px}
+#orb{width:190px;height:190px;margin:35px auto;border-radius:50%;border:3px solid #35d3ff;box-shadow:0 0 45px #35d3ff,inset 0 0 45px #35d3ff;display:flex;align-items:center;justify-content:center;font-size:52px;color:#35d3ff;animation:pulse 2.4s infinite}
+@keyframes pulse{50%{transform:scale(1.05);box-shadow:0 0 75px #35d3ff,inset 0 0 70px #35d3ff}}
+#msg{font-size:19px;line-height:1.9;min-height:110px}
+button{background:#06283a;color:#bfefff;border:1px solid #35d3ff;border-radius:30px;padding:13px 24px;font-size:17px;margin:6px}
+input{width:85%;padding:12px;border-radius:20px;border:1px solid #35d3ff;background:#041522;color:white;font-size:16px}
+#info{color:#7fd8f7;line-height:1.9}
+</style>
+</head>
+<body>
+<h1>J.A.R.V.I.S</h1>
+<div id="orb">G</div>
+<div id="info">جارٍ تجهيز الأنظمة...</div>
+<p id="msg">دوس تشغيل عشان جارفيس يرحب بيك</p>
+<button onclick="welcome()">تشغيل جارفيس</button>
+<br><br>
+<input id="task" placeholder="اكتب مهمة النهاردة">
+<button onclick="addTask()">ضيف مهمة</button>
+<script>
+let weatherText="الجو في إسكندرية غير متاح دلوقتي";
+async function loadInfo(){
+  let time=new Date().toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit",hour12:true});
+  let battery="";
+  try{let b=await navigator.getBattery();battery="البطارية "+Math.round(b.level*100)+"%";}catch(e){}
+  try{
+    let r=await fetch("https://api.open-meteo.com/v1/forecast?latitude=31.2001&longitude=29.9187&current=temperature_2m,weather_code");
+    let d=await r.json();
+    weatherText="الجو في إسكندرية "+Math.round(d.current.temperature_2m)+" درجة";
+  }catch(e){}
+  document.getElementById("info").innerText=time+" | "+weatherText+" | "+battery;
+  return time;
+}
+function tasks(){
+  let t=JSON.parse(localStorage.getItem("tasks")||"[]");
+  return t.length?("عندك النهاردة "+t.length+" مهمة: "+t.join("، ")):"ومفيش مهام متسجلة عليك النهاردة";
+}
+function addTask(){
+  let v=document.getElementById("task").value.trim(); if(!v)return;
+  let t=JSON.parse(localStorage.getItem("tasks")||"[]"); t.push(v);
+  localStorage.setItem("tasks",JSON.stringify(t));
+  document.getElementById("task").value="";
+  document.getElementById("msg").innerText="تمام يا مصطفى، ضفت المهمة: "+v;
+}
+function speak(text,lang){
+  let u=new SpeechSynthesisUtterance(text); u.lang=lang; u.rate=.95;
+  let voices=speechSynthesis.getVoices();
+  let v=voices.find(x=>x.lang.startsWith(lang.slice(0,2)));
+  if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+async function welcome(){
+  speechSynthesis.cancel();
+  let time=await loadInfo();
+  let greet=Math.random()<.3?"Welcome, my Creator":"Welcome, Sire";
+  let rest="الساعة "+time+". "+weatherText+". "+tasks()+". تحب نبدأ بإيه؟";
+  document.getElementById("msg").innerText=greet+". "+rest;
+  speak(greet,"en-US");
+  speak(rest,"ar-EG");
+}
+loadInfo();
+</script>
+</body>
+</html>
