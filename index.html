@@ -2,70 +2,150 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jarvis Mobile</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jarvis</title>
 <style>
-body{margin:0;background:#02070d;color:#bfefff;font-family:Arial;text-align:center;padding:20px}
-h1{letter-spacing:6px;color:#35d3ff;font-size:22px}
-#orb{width:190px;height:190px;margin:35px auto;border-radius:50%;border:3px solid #35d3ff;box-shadow:0 0 45px #35d3ff,inset 0 0 45px #35d3ff;display:flex;align-items:center;justify-content:center;font-size:52px;color:#35d3ff;animation:pulse 2.4s infinite}
-@keyframes pulse{50%{transform:scale(1.05);box-shadow:0 0 75px #35d3ff,inset 0 0 70px #35d3ff}}
-#msg{font-size:19px;line-height:1.9;min-height:110px}
-button{background:#06283a;color:#bfefff;border:1px solid #35d3ff;border-radius:30px;padding:13px 24px;font-size:17px;margin:6px}
-input{width:85%;padding:12px;border-radius:20px;border:1px solid #35d3ff;background:#041522;color:white;font-size:16px}
-#info{color:#7fd8f7;line-height:1.9}
+    * { margin:0; padding:0; box-sizing:border-box; font-family: sans-serif; }
+  body { background:#020b14; color:#bfe9ff; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:20px; text-align:center; }
+  #clock { font-size:42px; font-weight:bold; color:#fff; text-shadow:0 0 18px #00c8ff; direction:ltr; }
+  #date { font-size:16px; opacity:.85; }
+  .orb { width:190px; height:190px; border-radius:50%; cursor:pointer; position:relative;
+    background:radial-gradient(circle at center, #d9f6ff 0%, #38c8ff 28%, #0077b6 58%, rgba(0,60,110,.15) 78%, transparent 80%);
+    box-shadow:0 0 45px #00b4ff, 0 0 110px rgba(0,180,255,.55), inset 0 0 45px rgba(255,255,255,.65);
+    animation: nabd 2.6s ease-in-out infinite; }
+  .orb::before, .orb::after { content:""; position:absolute; border-radius:50%; border:2px solid rgba(0,200,255,.55); }
+  .orb::before { inset:-18px; border-top-color:#aeeaff; animation: laff 7s linear infinite; }
+  .orb::after { inset:-36px; border-bottom-color:#aeeaff; animation: laff 12s linear infinite reverse; }
+  .orb.beyetkalem { animation-duration:.7s; }
+  @keyframes nabd { 0%,100%{transform:scale(1)} 50%{transform:scale(1.06)} }
+  @keyframes laff { to { transform:rotate(360deg); } }
+  #kalam { font-size:19px; line-height:1.8; max-width:520px; min-height:68px; }
+  .ma3lomat { display:flex; gap:14px; flex-wrap:wrap; justify-content:center; }
+  .kart { border:1px solid rgba(0,200,255,.4); border-radius:14px; padding:12px 20px; background:rgba(0,40,70,.35); font-size:16px; }
+  .kart b { display:block; font-size:22px; color:#fff; margin-top:4px; }
+  input { width:min(420px,90vw); padding:13px; border-radius:12px; border:1px solid rgba(0,200,255,.5);
+    background:rgba(0,30,55,.6); color:#fff; font-size:16px; text-align:center; outline:none; }
+  #hint { font-size:14px; opacity:.7; }
 </style>
 </head>
 <body>
-<h1>J.A.R.V.I.S</h1>
-<div id="orb">G</div>
-<div id="info">جارٍ تجهيز الأنظمة...</div>
-<p id="msg">دوس تشغيل عشان جارفيس يرحب بيك</p>
-<button onclick="welcome()">تشغيل جارفيس</button>
-<br><br>
-<input id="task" placeholder="اكتب مهمة النهاردة">
-<button onclick="addTask()">ضيف مهمة</button>
+
+<div id="clock">--:--</div>
+<div id="date"></div>
+
+<div class="orb" id="orb"></div>
+
+<div id="kalam">دوس على الدايرة عشان أكلمك</div>
+
+<div class="ma3lomat">
+  <div class="kart">الجو<b id="gaw">...</b></div>
+  <div class="kart">البطارية<b id="battery">...</b></div>
+</div>
+
+<input id="mohimma" placeholder="اكتب مهمة أفكرك بيها (اختياري)">
+<div id="hint">لو سبت المهمة فاضية هقولك الجو والبطارية</div>
+
 <script>
-let weatherText="الجو في إسكندرية غير متاح دلوقتي";
-async function loadInfo(){
-  let time=new Date().toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit",hour12:true});
-  let battery="";
-  try{let b=await navigator.getBattery();battery="البطارية "+Math.round(b.level*100)+"%";}catch(e){}
-  try{
-    let r=await fetch("https://api.open-meteo.com/v1/forecast?latitude=31.2001&longitude=29.9187&current=temperature_2m,weather_code");
-    let d=await r.json();
-    weatherText="الجو في إسكندرية "+Math.round(d.current.temperature_2m)+" درجة";
-  }catch(e){}
-  document.getElementById("info").innerText=time+" | "+weatherText+" | "+battery;
-  return time;
+let gawText = "مش عارف أجيبه دلوقتي";
+let batteryNesba = null;
+let beyetshحن = false;
+
+function haddesElSa3a() {
+  const d = new Date();
+  document.getElementById("clock").textContent =
+    d.toLocaleTimeString("en-US", { hour:"2-digit", minute:"2-digit" });
+  document.getElementById("date").textContent =
+    d.toLocaleDateString("ar-EG", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
 }
-function tasks(){
-  let t=JSON.parse(localStorage.getItem("tasks")||"[]");
-  return t.length?("عندك النهاردة "+t.length+" مهمة: "+t.join("، ")):"ومفيش مهام متسجلة عليك النهاردة";
+haddesElSa3a();
+setInterval(haddesElSa3a, 1000);
+
+function raqamBelKalam(n) {
+  const w = ["صفر","واحد","اتنين","تلاتة","أربعة","خمسة","ستة","سبعة","تمنية","تسعة","عشرة","حداشر","اتناشر","تلتاشر","أربعتاشر","خمستاشر","ستاشر","سبعتاشر","تمنتاشر","تسعتاشر"];
+  const a = ["","","عشرين","تلاتين","أربعين","خمسين","ستين","سبعين","تمانين","تسعين"];
+  if (n < 20) return w[n];
+  if (n === 100) return "مية";
+  const ahad = n % 10, ashra = Math.floor(n / 10);
+  return ahad === 0 ? a[ashra] : w[ahad] + " و" + a[ashra];
 }
-function addTask(){
-  let v=document.getElementById("task").value.trim(); if(!v)return;
-  let t=JSON.parse(localStorage.getItem("tasks")||"[]"); t.push(v);
-  localStorage.setItem("tasks",JSON.stringify(t));
-  document.getElementById("task").value="";
-  document.getElementById("msg").innerText="تمام يا مصطفى، ضفت المهمة: "+v;
+
+function wasfElGaw(code) {
+  if (code === 0) return "صافي ومشمس";
+  if (code <= 3) return "فيه شوية سحاب";
+  if (code === 45 || code === 48) return "فيه شبورة";
+  if (code >= 51 && code <= 67) return "فيه مطر";
+  if (code >= 80 && code <= 82) return "فيه مطر على فترات";
+  if (code >= 95) return "فيه برق ورعد";
+  return "معتدل";
 }
-function speak(text,lang){
-  let u=new SpeechSynthesisUtterance(text); u.lang=lang; u.rate=.95;
-  let voices=speechSynthesis.getVoices();
-  let v=voices.find(x=>x.lang.startsWith(lang.slice(0,2)));
-  if(v)u.voice=v;
-  speechSynthesis.speak(u);
+
+async function gibElGaw() {
+  const makan = await new Promise((ok, la) =>
+    navigator.geolocation.getCurrentPosition(ok, la, { timeout: 5000 })
+  ).catch(() => null);
+  const lat = makan ? makan.coords.latitude : 30.5965;
+  const lon = makan ? makan.coords.longitude : 32.2715;
+  const rad = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + lat +
+    "&longitude=" + lon + "&current=temperature_2m,weather_code");
+  const data = await rad.json();
+  const harara = Math.round(data.current.temperature_2m);
+  document.getElementById("gaw").textContent = harara + "° " + wasfElGaw(data.current.weather_code);
+  gawText = wasfElGaw(data.current.weather_code) + " والحرارة " + raqamBelKalam(harara) + " درجة";
 }
-async function welcome(){
+
+async function gibElBattery() {
+  if (!navigator.getBattery) {
+    document.getElementById("battery").textContent = "مش متاحة";
+    return;
+  }
+  const b = await navigator.getBattery();
+  const haddes = () => {
+    batteryNesba = Math.round(b.level * 100);
+    beyetshحن = b.charging;
+    document.getElementById("battery").textContent =
+      batteryNesba + "%" + (b.charging ? " ⚡" : "");
+  };
+  haddes();
+  b.addEventListener("levelchange", haddes);
+  b.addEventListener("chargingchange", haddes);
+}
+
+gibElGaw().catch(() => document.getElementById("gaw").textContent = "مش متاح");
+gibElBattery();
+
+function etkalem(kalam) {
+  document.getElementById("kalam").textContent = kalam;
+  const sot = new SpeechSynthesisUtterance(kalam);
+  sot.lang = "ar-EG";
+  sot.rate = 0.95;
+  sot.pitch = 0.8;
+  const aswat = speechSynthesis.getVoices();
+  const masry = aswat.find(v => v.lang === "ar-EG") || aswat.find(v => v.lang.startsWith("ar"));
+  if (masry) sot.voice = masry;
+  const orb = document.getElementById("orb");
+  sot.onstart = () => orb.classList.add("beyetkalem");
+  sot.onend = () => orb.classList.remove("beyetkalem");
   speechSynthesis.cancel();
-  let time=await loadInfo();
-  let greet=Math.random()<.3?"Welcome, my Creator":"Welcome, Sire";
-  let rest="الساعة "+time+". "+weatherText+". "+tasks()+". تحب نبدأ بإيه؟";
-  document.getElementById("msg").innerText=greet+". "+rest;
-  speak(greet,"en-US");
-  speak(rest,"ar-EG");
+  speechSynthesis.speak(sot);
 }
-loadInfo();
+
+document.getElementById("orb").addEventListener("click", () => {
+  const sa3a = new Date().getHours();
+  const mohimma = document.getElementById("mohimma").value.trim();
+  let kalam = (sa3a < 12 ? "صباح الخير يا هندسة" : "مساء الخير يا هندسة") + ". عامل إيه النهاردة؟ ";
+  if (mohimma) {
+    kalam += "بفكرك إن فيه " + mohimma + ". ";
+  } else {
+    kalam += "الجو النهاردة " + gawText;
+    if (batteryNesba !== null)
+      kalam += "، والبطارية " + raqamBelKalam(batteryNesba) + " في المية" + (beyetshحن ? " وبتشحن" : "");
+    kalam += ". ";
+  }
+  kalam += "أنا في خدمتك، فيه إيه ممكن أقدمهولك؟";
+  etkalem(kalam);
+});
+
+speechSynthesis.getVoices();
 </script>
 </body>
 </html>
