@@ -5,80 +5,103 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>جارفيس</title>
 <style>
-  body { margin:0; height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#020b14; color:#bfeaff; font-family:sans-serif; overflow:hidden; }
-  #orb { width:200px; height:200px; border-radius:50%; border:3px solid #22d3ee; background:radial-gradient(circle,#164e63,#020b14 70%); box-shadow:0 0 40px #0891b2, inset 0 0 40px #0891b2; cursor:pointer; transition:transform .2s; }
-  #orb:active { transform:scale(.95); }
+  body { margin:0; height:100vh; display:flex; flex-direction:column; align-items:center; background:#020b14; color:#bfeaff; font-family:sans-serif; }
+  #orb { width:150px; height:150px; margin-top:25px; border-radius:50%; border:3px solid #22d3ee; background:radial-gradient(circle,#164e63,#020b14 70%); box-shadow:0 0 40px #0891b2, inset 0 0 40px #0891b2; cursor:pointer; flex-shrink:0; }
   .speaking { animation:pulse 1s infinite alternate; }
   @keyframes pulse { from { box-shadow:0 0 30px #0891b2; } to { box-shadow:0 0 80px #22d3ee; } }
-  #status { margin-top:30px; font-size:20px; text-align:center; padding:0 20px; line-height:1.8; }
-  p { color:#67e8f9; }
+  #chat { flex:1; width:92%; overflow-y:auto; margin:15px 0; }
+  .msg { margin:8px 0; padding:10px 14px; border-radius:16px; line-height:1.7; max-width:85%; }
+  .me { background:#164e63; margin-right:auto; }
+  .jarvis { background:#0c2a3a; margin-left:auto; border:1px solid #155e75; }
+  #bar { display:flex; gap:8px; width:94%; padding-bottom:15px; }
+  #input { flex:1; padding:13px; border-radius:25px; border:1px solid #155e75; background:#041826; color:#fff; font-size:16px; }
+  button { padding:0 18px; border-radius:25px; border:none; background:#0891b2; color:#fff; font-size:16px; cursor:pointer; }
 </style>
 </head>
 <body>
 <div id="orb"></div>
-<div id="status">جارفيس في خدمتك</div>
-<p>دوس على الدايرة عشان أكلمك</p>
-
+<div id="chat"></div>
+<div id="bar">
+  <input id="input" placeholder="اكتب لجارفيس هنا...">
+  <button id="send">ابعت</button>
+  <button id="mic">🎤</button>
+</div>
 <script>
 const orb = document.getElementById('orb');
-const status = document.getElementById('status');
-let voices = [];
-
-function loadVoices() { voices = speechSynthesis.getVoices(); }
-loadVoices();
-speechSynthesis.onvoiceschanged = loadVoices;
-
+const chat = document.getElementById('chat');
+const input = document.getElementById('input');
+function addMsg(text, who) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + who;
+  d.textContent = text;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+}
 function speak(text) {
   speechSynthesis.cancel();
   const sot = new SpeechSynthesisUtterance(text);
   sot.lang = 'ar-EG';
   sot.pitch = 1;
-  sot.rate = 0.85;
-  const arabicVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
-  if (arabicVoice) sot.voice = arabicVoice;
+  sot.rate = 0.95;
   sot.onstart = () => orb.classList.add('speaking');
   sot.onend = () => orb.classList.remove('speaking');
-  status.textContent = text;
+  addMsg(text, 'jarvis');
   speechSynthesis.speak(sot);
 }
-
 async function getWeather() {
   try {
-    const pos = await new Promise((res, rej) =>
-      navigator.geolocation.getCurrentPosition(res, rej, {timeout:5000}));
-    const {latitude, longitude} = pos.coords;
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m`);
+    const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, {timeout:5000}));
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.coords.latitude}&longitude=${pos.coords.longitude}&current=temperature_2m`);
     const data = await r.json();
     return Math.round(data.current.temperature_2m);
-  } catch(e) {
-    return null;
-  }
+  } catch(e) { return null; }
 }
-
 async function getBattery() {
-  try {
-    const b = await navigator.getBattery();
-    return Math.round(b.level * 100);
-  } catch(e) {
-    return null;
-  }
+  try { const b = await navigator.getBattery(); return Math.round(b.level * 100); }
+  catch(e) { return null; }
 }
-
-orb.onclick = async () => {
-  status.textContent = 'لحظة واحدة...';
+async function greeting() {
   const hour = new Date().getHours();
-  let greeting = 'مساء الخير';
-  if (hour < 12) greeting = 'صباح الخير';
-  else if (hour < 18) greeting = 'نهارك سعيد';
-
+  let text = 'مسا الفل يا هندسة، إزيك عامل إيه؟ ';
+  if (hour < 12) text = 'صباح الفل يا هندسة، إزيك عامل إيه النهاردة؟ ';
   const temp = await getWeather();
   const battery = await getBattery();
-
-  let text = greeting + ' يا هندسة. ';
-  if (temp !== null) text += 'درجة الحرارة الآن ' + temp + ' درجة. ';
-  if (battery !== null) text += 'ونسبة شحن البطارية ' + battery + ' بالمئة.';
+  if (temp !== null) text += 'الجو دلوقتي ' + temp + ' درجة. ';
+  if (battery !== null) text += 'وبطارية موبايلك ' + battery + ' في المية.';
   speak(text);
+}
+async function reply(q) {
+  q = q.trim();
+  if (!q) return;
+  addMsg(q, 'me');
+  if (q.includes('الجو') || q.includes('الحرارة')) {
+    const t = await getWeather();
+    speak(t !== null ? 'الجو دلوقتي ' + t + ' درجة يا هندسة' : 'مش عارف أجيب الجو دلوقتي يا هندسة');
+  } else if (q.includes('بطارية') || q.includes('الشحن')) {
+    const b = await getBattery();
+    speak(b !== null ? 'بطارية موبايلك ' + b + ' في المية' : 'مش عارف أقرأ البطارية من المتصفح ده');
+  } else if (q.includes('الساعة') || q.includes('الوقت')) {
+    speak('الساعة دلوقتي ' + new Date().toLocaleTimeString('ar-EG', {hour:'numeric', minute:'2-digit'}));
+  } else if (q.includes('إزيك') || q.includes('ازيك') || q.includes('عامل')) {
+    speak('أنا تمام أوي يا هندسة، انت اللي عامل إيه؟');
+  } else if (q.includes('اسمك') || q.includes('انت مين')) {
+    speak('أنا جارفيس، المساعد بتاعك يا هندسة');
+  } else {
+    speak('سمعتك يا هندسة، بس لسه بتعلم أرد على دي');
+  }
+}
+orb.onclick = greeting;
+document.getElementById('send').onclick = () => { reply(input.value); input.value = ''; };
+input.onkeydown = e => { if (e.key === 'Enter') { reply(input.value); input.value = ''; } };
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+document.getElementById('mic').onclick = () => {
+  if (!SR) { speak('المايك مش شغال في المتصفح ده يا هندسة'); return; }
+  const rec = new SR();
+  rec.lang = 'ar-EG';
+  rec.onresult = e => reply(e.results[0][0].transcript);
+  rec.start();
 };
+addMsg('أهلاً يا هندسة، دوس على الدايرة أو اكتبلي تحت', 'jarvis');
 </script>
 </body>
 </html>
