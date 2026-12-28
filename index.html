@@ -6,102 +6,125 @@
 <title>جارفيس</title>
 <style>
   body { margin:0; height:100vh; display:flex; flex-direction:column; align-items:center; background:#020b14; color:#bfeaff; font-family:sans-serif; }
-  #orb { width:150px; height:150px; margin-top:25px; border-radius:50%; border:3px solid #22d3ee; background:radial-gradient(circle,#164e63,#020b14 70%); box-shadow:0 0 40px #0891b2, inset 0 0 40px #0891b2; cursor:pointer; flex-shrink:0; }
-  .speaking { animation:pulse 1s infinite alternate; }
-  @keyframes pulse { from { box-shadow:0 0 30px #0891b2; } to { box-shadow:0 0 80px #22d3ee; } }
+  #orb { width:180px; height:180px; margin-top:35px; border-radius:50%; border:3px solid #22d3ee; background:radial-gradient(circle,#164e63,#020b14 70%); box-shadow:0 0 40px #0891b2, inset 0 0 40px #0891b2; cursor:pointer; }
+  .live { animation:pulse 1s infinite alternate; }
+  @keyframes pulse { from { box-shadow:0 0 30px #0891b2; } to { box-shadow:0 0 90px #22d3ee; } }
+  #status { margin-top:25px; font-size:19px; text-align:center; padding:0 20px; line-height:1.8; }
   #chat { flex:1; width:92%; overflow-y:auto; margin:15px 0; }
   .msg { margin:8px 0; padding:10px 14px; border-radius:16px; line-height:1.7; max-width:85%; }
   .me { background:#164e63; margin-right:auto; }
   .jarvis { background:#0c2a3a; margin-left:auto; border:1px solid #155e75; }
-  #bar { display:flex; gap:8px; width:94%; padding-bottom:15px; }
-  #input { flex:1; padding:13px; border-radius:25px; border:1px solid #155e75; background:#041826; color:#fff; font-size:16px; }
-  button { padding:0 18px; border-radius:25px; border:none; background:#0891b2; color:#fff; font-size:16px; cursor:pointer; }
 </style>
 </head>
 <body>
 <div id="orb"></div>
+<div id="status">دوس على الدايرة عشان تكلمني يا هندسة</div>
 <div id="chat"></div>
-<div id="bar">
-  <input id="input" placeholder="اكتب لجارفيس هنا...">
-  <button id="send">ابعت</button>
-  <button id="mic">🎤</button>
-</div>
 <script>
 const orb = document.getElementById('orb');
+const status = document.getElementById('status');
 const chat = document.getElementById('chat');
-const input = document.getElementById('input');
+let ws = null, micStream = null, micCtx = null, playCtx = null;
+let playTime = 0, sources = [], live = false;
+
 function addMsg(text, who) {
+  if (!text) return;
   const d = document.createElement('div');
   d.className = 'msg ' + who;
   d.textContent = text;
   chat.appendChild(d);
   chat.scrollTop = chat.scrollHeight;
 }
-function speak(text) {
-  speechSynthesis.cancel();
-  const sot = new SpeechSynthesisUtterance(text);
-  sot.lang = 'ar-EG';
-  sot.pitch = 1;
-  sot.rate = 0.95;
-  sot.onstart = () => orb.classList.add('speaking');
-  sot.onend = () => orb.classList.remove('speaking');
-  addMsg(text, 'jarvis');
-  speechSynthesis.speak(sot);
+function toBase64(buffer) {
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
 }
-async function getWeather() {
-  try {
-    const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, {timeout:5000}));
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.coords.latitude}&longitude=${pos.coords.longitude}&current=temperature_2m`);
-    const data = await r.json();
-    return Math.round(data.current.temperature_2m);
-  } catch(e) { return null; }
+function playAudio(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const pcm = new Int16Array(bytes.buffer);
+  const buffer = playCtx.createBuffer(1, pcm.length, 24000);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
+  const source = playCtx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(playCtx.destination);
+  playTime = Math.max(playTime, playCtx.currentTime);
+  source.start(playTime);
+  playTime += buffer.duration;
+  sources.push(source);
 }
-async function getBattery() {
-  try { const b = await navigator.getBattery(); return Math.round(b.level * 100); }
-  catch(e) { return null; }
+function stopPlayback() {
+  sources.forEach(s => { try { s.stop(); } catch(e) {} });
+  sources = [];
+  playTime = 0;
 }
-async function greeting() {
-  const hour = new Date().getHours();
-  let text = 'مسا الفل يا هندسة، إزيك عامل إيه؟ ';
-  if (hour < 12) text = 'صباح الفل يا هندسة، إزيك عامل إيه النهاردة؟ ';
-  const temp = await getWeather();
-  const battery = await getBattery();
-  if (temp !== null) text += 'الجو دلوقتي ' + temp + ' درجة. ';
-  if (battery !== null) text += 'وبطارية موبايلك ' + battery + ' في المية.';
-  speak(text);
-}
-async function reply(q) {
-  q = q.trim();
-  if (!q) return;
-  addMsg(q, 'me');
-  if (q.includes('الجو') || q.includes('الحرارة')) {
-    const t = await getWeather();
-    speak(t !== null ? 'الجو دلوقتي ' + t + ' درجة يا هندسة' : 'مش عارف أجيب الجو دلوقتي يا هندسة');
-  } else if (q.includes('بطارية') || q.includes('الشحن')) {
-    const b = await getBattery();
-    speak(b !== null ? 'بطارية موبايلك ' + b + ' في المية' : 'مش عارف أقرأ البطارية من المتصفح ده');
-  } else if (q.includes('الساعة') || q.includes('الوقت')) {
-    speak('الساعة دلوقتي ' + new Date().toLocaleTimeString('ar-EG', {hour:'numeric', minute:'2-digit'}));
-  } else if (q.includes('إزيك') || q.includes('ازيك') || q.includes('عامل')) {
-    speak('أنا تمام أوي يا هندسة، انت اللي عامل إيه؟');
-  } else if (q.includes('اسمك') || q.includes('انت مين')) {
-    speak('أنا جارفيس، المساعد بتاعك يا هندسة');
-  } else {
-    speak('سمعتك يا هندسة، بس لسه بتعلم أرد على دي');
+async function start() {
+  let key = localStorage.getItem('geminiKey');
+  if (!key) {
+    key = prompt('الزق مفتاح Gemini هنا، هيتحفظ على موبايلك بس');
+    if (!key) return;
+    localStorage.setItem('geminiKey', key.trim());
   }
+  status.textContent = 'ثانية واحدة يا هندسة، بوصل...';
+  playCtx = new AudioContext({sampleRate: 24000});
+  ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + key);
+  ws.onopen = async () => {
+    ws.send(JSON.stringify({setup: {
+      model: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Charon'}}}
+      },
+      systemInstruction: {parts: [{text: 'انت جارفيس، المساعد الشخصي بتاع المهندس مصطفى. اتكلم معاه دايماً بالعامية المصرية الإسكندرانية العادية زي ما الناس بتتكلم في الشارع، مش فصحى خالص ومش كلام مكتوب. ردودك قصيرة وطبيعية وسريعة، وناديه يا هندسة. لو قاطعك اسكت واسمعه على طول.'}]},
+      inputAudioTranscription: {},
+      outputAudioTranscription: {}
+    }}));
+    micStream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
+    micCtx = new AudioContext({sampleRate: 16000});
+    const source = micCtx.createMediaStreamSource(micStream);
+    const processor = micCtx.createScriptProcessor(4096, 1, 1);
+    processor.onaudioprocess = e => {
+      if (!ws || ws.readyState !== 1) return;
+      const input = e.inputBuffer.getChannelData(0);
+      const pcm = new Int16Array(input.length);
+      for (let i = 0; i < input.length; i++)
+        pcm[i] = Math.max(-32768, Math.min(32767, input[i] * 32768));
+      ws.send(JSON.stringify({realtimeInput: {audio: {data: toBase64(pcm.buffer), mimeType: 'audio/pcm;rate=16000'}}}));
+    };
+    source.connect(processor);
+    processor.connect(micCtx.destination);
+    live = true;
+    orb.classList.add('live');
+    status.textContent = 'أنا سامعك يا هندسة، اتكلم على طول. دوس على الدايرة عشان تقفل';
+  };
+  ws.onmessage = async event => {
+    const msg = JSON.parse(await event.data.text());
+    const content = msg.serverContent;
+    if (!content) return;
+    if (content.interrupted) stopPlayback();
+    if (content.inputTranscription) addMsg(content.inputTranscription.text, 'me');
+    if (content.outputTranscription) addMsg(content.outputTranscription.text, 'jarvis');
+    const parts = content.modelTurn && content.modelTurn.parts || [];
+    parts.forEach(p => { if (p.inlineData) playAudio(p.inlineData.data); });
+  };
+  ws.onerror = () => { status.textContent = 'حصلت مشكلة في الاتصال، اتأكد من المفتاح والنت'; };
+  ws.onclose = () => { if (live) stop(); };
 }
-orb.onclick = greeting;
-document.getElementById('send').onclick = () => { reply(input.value); input.value = ''; };
-input.onkeydown = e => { if (e.key === 'Enter') { reply(input.value); input.value = ''; } };
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-document.getElementById('mic').onclick = () => {
-  if (!SR) { speak('المايك مش شغال في المتصفح ده يا هندسة'); return; }
-  const rec = new SR();
-  rec.lang = 'ar-EG';
-  rec.onresult = e => reply(e.results[0][0].transcript);
-  rec.start();
-};
-addMsg('أهلاً يا هندسة، دوس على الدايرة أو اكتبلي تحت', 'jarvis');
+function stop() {
+  live = false;
+  orb.classList.remove('live');
+  stopPlayback();
+  if (micStream) micStream.getTracks().forEach(t => t.stop());
+  if (micCtx) micCtx.close();
+  if (ws) ws.close();
+  status.textContent = 'قفلنا يا هندسة، دوس على الدايرة عشان تكلمني تاني';
+}
+orb.onclick = () => live ? stop() : start();
 </script>
 </body>
 </html>
