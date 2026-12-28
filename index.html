@@ -111,10 +111,14 @@ async function start() {
     const content = msg.serverContent;
     if (!content) return;
     if (content.interrupted) stopPlayback();
-    if (content.outputTranscription) currentBubble.me = null;
-    if (content.turnComplete) currentBubble.jarvis = null;
-    if (content.inputTranscription) addMsg(content.inputTranscription.text, 'me');
-    if (content.outputTranscription) addMsg(content.outputTranscription.text, 'jarvis');
+    if (content.inputTranscription) {
+      currentBubble.jarvis = null;
+      addMsg(content.inputTranscription.text, 'me');
+    }
+    if (content.outputTranscription) {
+      currentBubble.me = null;
+      addMsg(content.outputTranscription.text, 'jarvis');
+    }
     const parts = content.modelTurn && content.modelTurn.parts || [];
     parts.forEach(p => { if (p.inlineData) playAudio(p.inlineData.data); });
   };
