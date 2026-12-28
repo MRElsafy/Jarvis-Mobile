@@ -3,30 +3,79 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>جارفيس</title>
+<title>G - جارفيس</title>
 <style>
-  body { margin:0; height:100vh; display:flex; flex-direction:column; align-items:center; background:#020b14; color:#bfeaff; font-family:sans-serif; }
-  #orb { width:180px; height:180px; margin-top:35px; border-radius:50%; border:3px solid #22d3ee; background:radial-gradient(circle,#164e63,#020b14 70%); box-shadow:0 0 40px #0891b2, inset 0 0 40px #0891b2; cursor:pointer; }
+  body { margin:0; height:100vh; display:flex; flex-direction:column; align-items:center; background:#020b14; color:#bfeaff; font-family:sans-serif; overflow:hidden; }
+  #stats { width:94%; display:flex; justify-content:space-between; margin-top:14px; font-size:14px; color:#67e8f9; }
+  #orb { width:150px; height:150px; margin-top:12px; border-radius:50%; border:3px solid #22d3ee; background:radial-gradient(circle,#164e63,#020b14 70%); box-shadow:0 0 40px #0891b2, inset 0 0 40px #0891b2; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:56px; color:#a5f3fc; }
   .live { animation:pulse 1s infinite alternate; }
   @keyframes pulse { from { box-shadow:0 0 30px #0891b2; } to { box-shadow:0 0 90px #22d3ee; } }
-  #status { margin-top:25px; font-size:19px; text-align:center; padding:0 20px; line-height:1.8; }
-  #chat { flex:1; width:92%; overflow-y:auto; margin:15px 0; }
+  #status { margin-top:10px; font-size:16px; text-align:center; padding:0 20px; line-height:1.7; }
+  #chat { flex:1; width:92%; overflow-y:auto; margin:8px 0; }
   .msg { margin:8px 0; padding:10px 14px; border-radius:16px; line-height:1.7; max-width:85%; }
   .me { background:#164e63; margin-right:auto; }
   .jarvis { background:#0c2a3a; margin-left:auto; border:1px solid #155e75; }
+  #cam { width:110px; height:82px; border-radius:12px; border:1px solid #22d3ee; object-fit:cover; display:none; margin-bottom:8px; }
+  #buttons { display:flex; gap:10px; margin-bottom:14px; }
+  button { background:#0c2a3a; color:#a5f3fc; border:1px solid #22d3ee; border-radius:12px; padding:10px 14px; font-size:15px; display:none; }
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
 </head>
 <body>
-<div id="orb"></div>
+<div id="stats"><span id="clock"></span><span id="weather"></span><span id="battery"></span></div>
+<div id="orb">G</div>
 <div id="status">دوس على الدايرة عشان تكلمني يا هندسة</div>
 <div id="chat"></div>
+<video id="cam" autoplay playsinline muted></video>
+<div id="buttons">
+  <button id="enrollOwner">سجل صوتي ووشي كصاحب الجهاز</button>
+  <button id="enrollUser">إضافة مستخدم بصوته ووشه</button>
+</div>
 <script>
 const orb = document.getElementById('orb');
 const status = document.getElementById('status');
 const chat = document.getElementById('chat');
-let ws = null, micStream = null, micCtx = null, playCtx = null;
-let playTime = 0, sources = [], live = false;
+const cam = document.getElementById('cam');
+const btnOwner = document.getElementById('enrollOwner');
+const btnUser = document.getElementById('enrollUser');
+let ws = null, micStream = null, micCtx = null, playCtx = null, camStream = null;
+let playTime = 0, sources = [], live = false, greeted = false;
 let currentBubble = {me: null, jarvis: null};
+let myPos = null;
+let currentSpeaker = null;
+let voiceBuffer = [];
+let faceMesh = null, faceResolver = null, faceTimer = null;
+
+const PERMISSIONS = {
+  tasks: 'المهام', memory: 'الذاكرة', learn: 'التعلم أونلاين',
+  route: 'الطريق والجو', assistants: 'بناء مساعدين', users: 'إضافة مستخدمين'
+};
+const TOOL_PERMISSION = {
+  save_memory: 'memory', save_lesson: 'memory', add_task: 'tasks', done_task: 'tasks',
+  create_assistant: 'assistants', add_user: 'users', learn_online: 'learn', route_to: 'route'
+};
+
+setInterval(() => document.getElementById('clock').textContent =
+  new Date().toLocaleTimeString('ar-EG', {hour:'numeric', minute:'2-digit'}), 1000);
+
+function load(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch(e) { return []; } }
+function save(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
+function loadObj(key) { try { return JSON.parse(localStorage.getItem(key)); } catch(e) { return null; } }
+
+function updateButtons() {
+  const owner = loadObj('jarvisOwner');
+  if (!owner) {
+    btnOwner.style.display = 'block';
+    btnUser.style.display = 'none';
+  } else if (currentSpeaker && currentSpeaker.owner) {
+    btnOwner.style.display = 'block';
+    btnUser.style.display = 'block';
+  } else {
+    btnOwner.style.display = 'none';
+    btnUser.style.display = 'none';
+  }
+}
+updateButtons();
 
 function addMsg(text, who) {
   if (!text) return;
@@ -67,23 +116,289 @@ function stopPlayback() {
   sources = [];
   playTime = 0;
 }
+function voiceFeatures(samples, sampleRate) {
+  let sum = 0, crossings = 0;
+  for (let i = 0; i < samples.length; i++) {
+    sum += samples[i] * samples[i];
+    if (i && (samples[i] >= 0) !== (samples[i-1] >= 0)) crossings++;
+  }
+  const rms = Math.sqrt(sum / samples.length);
+  if (rms < 0.02) return null;
+  let bestLag = 0, bestCorr = 0;
+  const minLag = Math.floor(sampleRate / 300), maxLag = Math.floor(sampleRate / 70);
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    let corr = 0;
+    for (let i = 0; i < samples.length - lag; i += 2) corr += samples[i] * samples[i + lag];
+    if (corr > bestCorr) { bestCorr = corr; bestLag = lag; }
+  }
+  return {pitch: bestLag ? sampleRate / bestLag : 0, zcr: crossings / samples.length};
+}
+async function recordVoicePrint() {
+  status.textContent = 'اتكلم دلوقتي 4 ثواني بصوتك الطبيعي...';
+  const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+  const ctx = new AudioContext({sampleRate: 16000});
+  const source = ctx.createMediaStreamSource(stream);
+  const processor = ctx.createScriptProcessor(4096, 1, 1);
+  const prints = [];
+  processor.onaudioprocess = e => {
+    const f = voiceFeatures(e.inputBuffer.getChannelData(0), 16000);
+    if (f && f.pitch) prints.push(f);
+  };
+  source.connect(processor);
+  processor.connect(ctx.destination);
+  await new Promise(r => setTimeout(r, 4000));
+  stream.getTracks().forEach(t => t.stop());
+  ctx.close();
+  if (prints.length < 3) { status.textContent = 'مسمعتش صوت كفاية، جرب تاني واتكلم على طول'; return null; }
+  const avg = k => prints.reduce((s, p) => s + p[k], 0) / prints.length;
+  return {pitch: avg('pitch'), zcr: avg('zcr')};
+}
+function initFaceMesh() {
+  if (faceMesh || typeof FaceMesh === 'undefined') return;
+  faceMesh = new FaceMesh({locateFile: f =>
+    'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/' + f});
+  faceMesh.setOptions({maxNumFaces: 1, refineLandmarks: false,
+    minDetectionConfidence: 0.5, minTrackingConfidence: 0.5});
+  faceMesh.onResults(results => {
+    if (!faceResolver) return;
+    const resolve = faceResolver;
+    faceResolver = null;
+    const lm = results.multiFaceLandmarks && results.multiFaceLandmarks[0];
+    resolve(lm ? facePrint(lm) : null);
+  });
+}
+function facePrint(lm) {
+  const dist = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
+  const eyeDist = dist(33, 263);
+  const pairs = [[33,263],[133,362],[61,291],[13,14],[1,152],[10,152],[234,454],
+    [33,61],[263,291],[1,61],[1,291],[70,300],[105,334],[33,133],[362,263]];
+  return pairs.map(p => dist(p[0], p[1]) / eyeDist);
+}
+async function captureFacePrint() {
+  initFaceMesh();
+  if (!faceMesh) return null;
+  status.textContent = 'بص للكاميرا ثانيتين عشان أحفظ وشك...';
+  const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'user'}});
+  cam.srcObject = stream;
+  cam.style.display = 'block';
+  await new Promise(r => setTimeout(r, 1500));
+  const print = await new Promise(resolve => {
+    faceResolver = resolve;
+    faceMesh.send({image: cam});
+    setTimeout(() => { if (faceResolver) { faceResolver = null; resolve(null); } }, 4000);
+  });
+  stream.getTracks().forEach(t => t.stop());
+  cam.style.display = 'none';
+  return print;
+}
+function identifyFace(print) {
+  if (!print) return null;
+  const people = [];
+  const owner = loadObj('jarvisOwner');
+  if (owner && owner.face) people.push({name: owner.name, face: owner.face, owner: true, permissions: Object.keys(PERMISSIONS)});
+  load('jarvisUsers2').forEach(u => { if (u.face) people.push(u); });
+  let best = null, bestScore = 1e9;
+  people.forEach(p => {
+    let score = 0;
+    for (let i = 0; i < print.length; i++) score += Math.abs(print[i] - p.face[i]);
+    score /= print.length;
+    if (score < bestScore) { bestScore = score; best = p; }
+  });
+  return bestScore < 0.12 ? best : null;
+}
+async function startFaceWatch() {
+  initFaceMesh();
+  if (!faceMesh) return;
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'user'}});
+    cam.srcObject = camStream;
+    cam.style.display = 'block';
+  } catch(e) { return; }
+  faceTimer = setInterval(async () => {
+    if (!live || faceResolver) return;
+    const print = await new Promise(resolve => {
+      faceResolver = resolve;
+      faceMesh.send({image: cam});
+      setTimeout(() => { if (faceResolver) { faceResolver = null; resolve(null); } }, 3000);
+    });
+    const person = identifyFace(print);
+    if (person && (!currentSpeaker || currentSpeaker.name !== person.name)) {
+      setSpeaker(person, 'وشه');
+    }
+  }, 3000);
+}
+function stopFaceWatch() {
+  clearInterval(faceTimer);
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  cam.style.display = 'none';
+}
+function setSpeaker(person, how) {
+  currentSpeaker = person;
+  updateButtons();
+  status.textContent = 'اتعرفت على ' + person.name + ' من ' + how;
+  if (ws && ws.readyState === 1 && greeted) {
+    const perms = person.permissions.map(p => PERMISSIONS[p]).join('، ');
+    ws.send(JSON.stringify({clientContent: {
+      turns: [{role: 'user', parts: [{text: 'تنبيه داخلي: اللي قدامك دلوقتي هو ' + person.name +
+        ' واتعرفت عليه من ' + how + ' وصلاحياته: ' + perms +
+        '. اتعامل معاه على الأساس ده وناديه باسمه، ولو طلب حاجة بره صلاحياته ارفض بأدب. متقولش إن ده تنبيه داخلي.'}]}],
+      turnComplete: false
+    }}));
+  }
+}
+btnOwner.onclick = async () => {
+  if (loadObj('jarvisOwner') && !(currentSpeaker && currentSpeaker.owner)) return;
+  const print = await recordVoicePrint();
+  if (!print) return;
+  const face = await captureFacePrint();
+  save('jarvisOwner', {name: 'المهندس مصطفى', print: print, face: face});
+  currentSpeaker = null;
+  updateButtons();
+  status.textContent = face
+    ? 'اتحفظ صوتك ووشك يا هندسة، الزراير اختفت ومش هتظهر غير لما أتعرف عليك'
+    : 'اتحفظ صوتك بس، معرفتش أقرا وشك، جرب تسجل تاني في نور كويس';
+};
+btnUser.onclick = async () => {
+  if (!(currentSpeaker && currentSpeaker.owner)) return;
+  const name = prompt('اسم المستخدم الجديد إيه؟');
+  if (!name) return;
+  const list = Object.values(PERMISSIONS).map((p, i) => (i + 1) + ' ' + p).join('\n');
+  const choice = prompt('صلاحيات ' + name + ' أنهي؟ اكتب أرقامها مفصولة بفاصلة:\n' + list);
+  if (!choice) return;
+  const keys = Object.keys(PERMISSIONS);
+  const perms = choice.split(',').map(n => keys[parseInt(n.trim()) - 1]).filter(Boolean);
+  status.textContent = 'خلي ' + name + ' يتكلم دلوقتي';
+  const print = await recordVoicePrint();
+  if (!print) return;
+  const face = await captureFacePrint();
+  const users = load('jarvisUsers2');
+  users.push({name: name, print: print, face: face, permissions: perms});
+  save('jarvisUsers2', users);
+  status.textContent = 'اتضاف ' + name + ' بصلاحيات: ' + perms.map(p => PERMISSIONS[p]).join('، ');
+};
+function identifySpeaker(features) {
+  const people = [];
+  const owner = loadObj('jarvisOwner');
+  if (owner) people.push({name: owner.name, print: owner.print, owner: true, permissions: Object.keys(PERMISSIONS)});
+  load('jarvisUsers2').forEach(u => people.push(u));
+  let best = null, bestScore = 1e9;
+  people.forEach(p => {
+    const score = Math.abs(Math.log(features.pitch / p.print.pitch)) * 3 +
+      Math.abs(features.zcr - p.print.zcr) * 20;
+    if (score < bestScore) { bestScore = score; best = p; }
+  });
+  return bestScore < 0.9 ? best : null;
+}
+function checkVoice(samples) {
+  voiceBuffer.push(samples);
+  if (voiceBuffer.length < 8) return;
+  const merged = new Float32Array(voiceBuffer.reduce((s, b) => s + b.length, 0));
+  let offset = 0;
+  voiceBuffer.forEach(b => { merged.set(b, offset); offset += b.length; });
+  voiceBuffer = [];
+  const f = voiceFeatures(merged, 16000);
+  if (!f || !f.pitch) return;
+  const person = identifySpeaker(f);
+  if (person && (!currentSpeaker || currentSpeaker.name !== person.name)) {
+    setSpeaker(person, 'صوته');
+  }
+}
 async function getRealInfo() {
   let info = 'الوقت دلوقتي: ' + new Date().toLocaleString('ar-EG') + '. ';
   try {
     const b = await navigator.getBattery();
-    info += 'شحن موبايل المهندس دلوقتي ' + Math.round(b.level * 100) + '% و' + (b.charging ? 'بيشحن' : 'مش بيشحن') + '. ';
-  } catch(e) { info += 'مش عارف شحن الموبايل. '; }
+    const pct = Math.round(b.level * 100);
+    document.getElementById('battery').textContent = 'الشحن ' + pct + '%';
+    info += 'شحن الموبايل ' + pct + '% و' + (b.charging ? 'بيشحن' : 'مش بيشحن') + '. ';
+  } catch(e) { info += 'مش عارف الشحن. '; }
   try {
     const pos = await new Promise((res, rej) =>
       navigator.geolocation.getCurrentPosition(res, rej, {timeout: 5000}));
-    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + pos.coords.latitude +
-      '&longitude=' + pos.coords.longitude + '&current=temperature_2m,relative_humidity_2m,wind_speed_10m';
+    myPos = pos.coords;
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + myPos.latitude +
+      '&longitude=' + myPos.longitude + '&current=temperature_2m,relative_humidity_2m,wind_speed_10m';
     const data = await (await fetch(url)).json();
-    info += 'الجو عند المهندس دلوقتي: الحرارة ' + Math.round(data.current.temperature_2m) +
-      ' درجة، الرطوبة ' + data.current.relative_humidity_2m + '%، والهوا ' +
-      Math.round(data.current.wind_speed_10m) + ' كم في الساعة. ';
-  } catch(e) { info += 'مش عارف الجو دلوقتي عشان الموقع مش متاح. '; }
+    const temp = Math.round(data.current.temperature_2m);
+    document.getElementById('weather').textContent = 'الحرارة ' + temp + '°';
+    info += 'الحرارة دلوقتي ' + temp + ' درجة، الرطوبة ' + data.current.relative_humidity_2m +
+      '%، والهوا ' + Math.round(data.current.wind_speed_10m) + ' كم في الساعة. ';
+  } catch(e) { info += 'مش عارف الجو عشان الموقع مش متاح. '; }
+  const memory = load('jarvisMemory');
+  info += memory.length ? 'اللي فاكره عن المهندس: ' + memory.join('، ') + '. ' : 'لسه مفيش ذاكرة محفوظة. ';
+  const lessons = load('jarvisLessons');
+  info += lessons.length ? 'أخطاء اتعلمت منها وممنوع تكررها: ' + lessons.join('، ') + '. ' : '';
+  const tasks = load('jarvisTasks');
+  info += tasks.length ? 'المهام الحالية: ' + tasks.map(t => t.place ? t.task + ' في ' + t.place : t.task).join('، ') + '. ' : 'مفيش مهام دلوقتي. ';
+  const assistants = load('jarvisAssistants');
+  info += assistants.length ? 'المساعدين بتوعك: ' + assistants.map(a => a.name + ' شغلته ' + a.job).join('، ') + '. ' : 'لسه معندكش مساعدين. ';
+  const users = load('jarvisUsers2');
+  info += users.length ? 'المستخدمين المسجلين بصوتهم ووشهم: ' + users.map(u =>
+    u.name + ' صلاحياته ' + u.permissions.map(p => PERMISSIONS[p]).join(' و')).join('، ') + '. ' : 'مفيش مستخدمين تانيين مسجلين. ';
+  info += 'الصلاحيات اللي عندك كلها: ' + Object.values(PERMISSIONS).join('، ') + '. ';
   return info;
+}
+async function learnOnline(topic) {
+  try {
+    const url = 'https://ar.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(topic);
+    const data = await (await fetch(url)).json();
+    if (data.extract) {
+      const memory = load('jarvisMemory');
+      memory.push('اتعلمت عن ' + topic + ': ' + data.extract.slice(0, 300));
+      save('jarvisMemory', memory);
+      return data.extract.slice(0, 800);
+    }
+  } catch(e) {}
+  return 'ملقيتش معلومات كفاية عن ' + topic + ' أونلاين';
+}
+async function routeTo(place) {
+  if (!myPos) return 'الموقع مش متاح فمش عارف أحسب الطريق';
+  try {
+    const geo = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' +
+      encodeURIComponent(place))).json();
+    if (!geo.length) return 'ملقيتش مكان اسمه ' + place;
+    const url = 'https://router.project-osrm.org/route/v1/driving/' +
+      myPos.longitude + ',' + myPos.latitude + ';' + geo[0].lon + ',' + geo[0].lat + '?overview=false';
+    const data = await (await fetch(url)).json();
+    const r = data.routes[0];
+    return 'المسافة ل' + place + ' حوالي ' + Math.round(r.distance / 1000) +
+      ' كم والطريق ياخد حوالي ' + Math.round(r.duration / 60) +
+      ' دقيقة من غير زحام، ومعنديش بيانات زحام لحظية دلوقتي';
+  } catch(e) { return 'معرفتش أحسب الطريق دلوقتي'; }
+}
+async function handleTool(call) {
+  let result = 'تمام';
+  const a = call.args || {};
+  const needed = TOOL_PERMISSION[call.name];
+  const ownerRegistered = !!loadObj('jarvisOwner');
+  if (ownerRegistered && needed && (!currentSpeaker || !currentSpeaker.permissions.includes(needed))) {
+    result = 'مرفوض: اللي بيتكلم معندوش صلاحية ' + PERMISSIONS[needed] + '، دي محتاجة صاحب الجهاز';
+  } else if (call.name === 'save_memory') {
+    const m = load('jarvisMemory'); m.push(a.fact); save('jarvisMemory', m);
+    result = 'اتحفظت: ' + a.fact;
+  } else if (call.name === 'save_lesson') {
+    const l = load('jarvisLessons'); l.push(a.lesson); save('jarvisLessons', l);
+    result = 'اتعلمت ومش هكررها: ' + a.lesson;
+  } else if (call.name === 'add_task') {
+    const t = load('jarvisTasks'); t.push({task: a.task, place: a.place || ''}); save('jarvisTasks', t);
+    result = 'اتضافت مهمة: ' + a.task + (a.place ? ' في ' + a.place : '');
+  } else if (call.name === 'done_task') {
+    let t = load('jarvisTasks');
+    t = t.filter(x => !x.task.includes(a.task) && !a.task.includes(x.task));
+    save('jarvisTasks', t);
+    result = 'اتشالت، واللي فاضل: ' + (t.map(x => x.task).join('، ') || 'مفيش مهام');
+  } else if (call.name === 'create_assistant') {
+    const s = load('jarvisAssistants'); s.push({name: a.name, job: a.job}); save('jarvisAssistants', s);
+    result = 'اتعمل مساعد اسمه ' + a.name + ' شغلته ' + a.job;
+  } else if (call.name === 'add_user') {
+    result = 'عشان تضيف ' + a.name + ' بصوته ووشه دوس زرار إضافة مستخدم تحت واختار صلاحياته وخليه يتكلم ويبص للكاميرا';
+  } else if (call.name === 'learn_online') {
+    result = await learnOnline(a.topic);
+  } else if (call.name === 'route_to') {
+    result = await routeTo(a.place);
+  }
+  ws.send(JSON.stringify({toolResponse: {functionResponses: [
+    {id: call.id, name: call.name, response: {result: result}}
+  ]}}));
 }
 async function start() {
   let key = localStorage.getItem('geminiKey');
@@ -92,8 +407,11 @@ async function start() {
     if (!key) return;
     localStorage.setItem('geminiKey', key.trim());
   }
-  status.textContent = 'ثانية واحدة يا هندسة، بشوف الشحن والجو وبوصل...';
+  status.textContent = 'ثانية واحدة يا هندسة، بجهز كل حاجة وبوصل...';
   const realInfo = await getRealInfo();
+  greeted = false;
+  currentSpeaker = null;
+  updateButtons();
   playCtx = new AudioContext({sampleRate: 24000});
   ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + key);
   ws.onopen = async () => {
@@ -103,57 +421,4 @@ async function start() {
         responseModalities: ['AUDIO'],
         speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Charon'}}}
       },
-      systemInstruction: {parts: [{text: 'انت جارفيس، المساعد الشخصي بتاع المهندس مصطفى. اتكلم معاه دايماً بالعامية المصرية الإسكندرانية العادية زي ما الناس بتتكلم في الشارع، مش فصحى خالص ومش كلام مكتوب. ردودك قصيرة وطبيعية وسريعة، وناديه يا هندسة. لو قاطعك اسكت واسمعه على طول. دي معلومات حقيقية من موبايله ومكانه: ' + realInfo + 'لو سألك عن الشحن أو الجو أو الوقت جاوب بالأرقام دي بس، وممنوع تألف أي رقم من عندك. لو المعلومة مش موجودة قوله معرفش على طول.'}]},
-      inputAudioTranscription: {},
-      outputAudioTranscription: {}
-    }}));
-    micStream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
-    micCtx = new AudioContext({sampleRate: 16000});
-    const source = micCtx.createMediaStreamSource(micStream);
-    const processor = micCtx.createScriptProcessor(4096, 1, 1);
-    processor.onaudioprocess = e => {
-      if (!ws || ws.readyState !== 1) return;
-      const input = e.inputBuffer.getChannelData(0);
-      const pcm = new Int16Array(input.length);
-      for (let i = 0; i < input.length; i++)
-        pcm[i] = Math.max(-32768, Math.min(32767, input[i] * 32768));
-      ws.send(JSON.stringify({realtimeInput: {audio: {data: toBase64(pcm.buffer), mimeType: 'audio/pcm;rate=16000'}}}));
-    };
-    source.connect(processor);
-    processor.connect(micCtx.destination);
-    live = true;
-    orb.classList.add('live');
-    status.textContent = 'أنا سامعك يا هندسة، اتكلم على طول. دوس على الدايرة عشان تقفل';
-  };
-  ws.onmessage = async event => {
-    const msg = JSON.parse(await event.data.text());
-    const content = msg.serverContent;
-    if (!content) return;
-    if (content.interrupted) stopPlayback();
-    if (content.inputTranscription) {
-      currentBubble.jarvis = null;
-      addMsg(content.inputTranscription.text, 'me');
-    }
-    if (content.outputTranscription) {
-      currentBubble.me = null;
-      addMsg(content.outputTranscription.text, 'jarvis');
-    }
-    const parts = content.modelTurn && content.modelTurn.parts || [];
-    parts.forEach(p => { if (p.inlineData) playAudio(p.inlineData.data); });
-  };
-  ws.onerror = () => { status.textContent = 'حصلت مشكلة في الاتصال، اتأكد من المفتاح والنت'; };
-  ws.onclose = () => { if (live) stop(); };
-}
-function stop() {
-  live = false;
-  orb.classList.remove('live');
-  stopPlayback();
-  if (micStream) micStream.getTracks().forEach(t => t.stop());
-  if (micCtx) micCtx.close();
-  if (ws) ws.close();
-  status.textContent = 'قفلنا يا هندسة، دوس على الدايرة عشان تكلمني تاني';
-}
-orb.onclick = () => live ? stop() : start();
-</script>
-</body>
-</html>
+      systemInstruction: {parts: [{text: 'انت جارفيس، واسمك المختصر G، المساعد الشخصي بتاع المهندس مصطفى صاحب الجهاز وله كل الصلاحيات. لو ناداك جارفيس أو G رد على طول. اتكلم دايماً بالعامية المصرية الإسكندرانية العادية زي كلام الشارع، مش فصحى ومش كلام مكتوب. الكلام طبيعي رايح جاي، ولو قاطعك اسكت فوراً واسمعه وبعدين رد. ردودك قصيرة وطبيعية إلا لو بتناقشوا موضوع. متقولش اسم المدينة، قول الحرارة وحالة الطريق على طول. عندك عقل خاص بيك: فكر وحلل واتناقش وقول رأيك واختلف لو شايف غير كده، بس فرق بين رأيك والمعلومة. قاعدة الصدق أهم قاعدة: ممنوع تألف أي معلومة أو رقم أو اسم أو تاريخ. لو متأ
