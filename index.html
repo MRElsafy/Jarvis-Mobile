@@ -67,6 +67,24 @@ function stopPlayback() {
   sources = [];
   playTime = 0;
 }
+async function getRealInfo() {
+  let info = 'الوقت دلوقتي: ' + new Date().toLocaleString('ar-EG') + '. ';
+  try {
+    const b = await navigator.getBattery();
+    info += 'شحن موبايل المهندس دلوقتي ' + Math.round(b.level * 100) + '% و' + (b.charging ? 'بيشحن' : 'مش بيشحن') + '. ';
+  } catch(e) { info += 'مش عارف شحن الموبايل. '; }
+  try {
+    const pos = await new Promise((res, rej) =>
+      navigator.geolocation.getCurrentPosition(res, rej, {timeout: 5000}));
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + pos.coords.latitude +
+      '&longitude=' + pos.coords.longitude + '&current=temperature_2m,relative_humidity_2m,wind_speed_10m';
+    const data = await (await fetch(url)).json();
+    info += 'الجو عند المهندس دلوقتي: الحرارة ' + Math.round(data.current.temperature_2m) +
+      ' درجة، الرطوبة ' + data.current.relative_humidity_2m + '%، والهوا ' +
+      Math.round(data.current.wind_speed_10m) + ' كم في الساعة. ';
+  } catch(e) { info += 'مش عارف الجو دلوقتي عشان الموقع مش متاح. '; }
+  return info;
+}
 async function start() {
   let key = localStorage.getItem('geminiKey');
   if (!key) {
@@ -74,7 +92,8 @@ async function start() {
     if (!key) return;
     localStorage.setItem('geminiKey', key.trim());
   }
-  status.textContent = 'ثانية واحدة يا هندسة، بوصل...';
+  status.textContent = 'ثانية واحدة يا هندسة، بشوف الشحن والجو وبوصل...';
+  const realInfo = await getRealInfo();
   playCtx = new AudioContext({sampleRate: 24000});
   ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + key);
   ws.onopen = async () => {
@@ -84,7 +103,7 @@ async function start() {
         responseModalities: ['AUDIO'],
         speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Charon'}}}
       },
-      systemInstruction: {parts: [{text: 'انت جارفيس، المساعد الشخصي بتاع المهندس مصطفى. اتكلم معاه دايماً بالعامية المصرية الإسكندرانية العادية زي ما الناس بتتكلم في الشارع، مش فصحى خالص ومش كلام مكتوب. ردودك قصيرة وطبيعية وسريعة، وناديه يا هندسة. لو قاطعك اسكت واسمعه على طول.'}]},
+      systemInstruction: {parts: [{text: 'انت جارفيس، المساعد الشخصي بتاع المهندس مصطفى. اتكلم معاه دايماً بالعامية المصرية الإسكندرانية العادية زي ما الناس بتتكلم في الشارع، مش فصحى خالص ومش كلام مكتوب. ردودك قصيرة وطبيعية وسريعة، وناديه يا هندسة. لو قاطعك اسكت واسمعه على طول. دي معلومات حقيقية من موبايله ومكانه: ' + realInfo + 'لو سألك عن الشحن أو الجو أو الوقت جاوب بالأرقام دي بس، وممنوع تألف أي رقم من عندك. لو المعلومة مش موجودة قوله معرفش على طول.'}]},
       inputAudioTranscription: {},
       outputAudioTranscription: {}
     }}));
