@@ -26,13 +26,17 @@ const status = document.getElementById('status');
 const chat = document.getElementById('chat');
 let ws = null, micStream = null, micCtx = null, playCtx = null;
 let playTime = 0, sources = [], live = false;
+let currentBubble = {me: null, jarvis: null};
 
 function addMsg(text, who) {
   if (!text) return;
-  const d = document.createElement('div');
-  d.className = 'msg ' + who;
-  d.textContent = text;
-  chat.appendChild(d);
+  if (!currentBubble[who]) {
+    const d = document.createElement('div');
+    d.className = 'msg ' + who;
+    chat.appendChild(d);
+    currentBubble[who] = d;
+  }
+  currentBubble[who].textContent += text;
   chat.scrollTop = chat.scrollHeight;
 }
 function toBase64(buffer) {
@@ -107,6 +111,8 @@ async function start() {
     const content = msg.serverContent;
     if (!content) return;
     if (content.interrupted) stopPlayback();
+    if (content.outputTranscription) currentBubble.me = null;
+    if (content.turnComplete) currentBubble.jarvis = null;
     if (content.inputTranscription) addMsg(content.inputTranscription.text, 'me');
     if (content.outputTranscription) addMsg(content.outputTranscription.text, 'jarvis');
     const parts = content.modelTurn && content.modelTurn.parts || [];
