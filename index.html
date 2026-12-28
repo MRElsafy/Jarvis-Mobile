@@ -6,7 +6,7 @@
 <title>G - جارفيس</title>
 <style>
   body { margin:0; height:100vh; display:flex; flex-direction:column; align-items:center; background:#020b14; color:#bfeaff; font-family:sans-serif; overflow:hidden; }
-  #stats { width:94%; display:flex; justify-content:space-between; margin-top:14px; font-size:14px; color:#67e8f9; }
+  #stats { width:94%; display:flex; justify-content:space-between; margin-top:14px; font-size:14px; color:#67e8f9; min-height:20px; }
   #orb { width:150px; height:150px; margin-top:12px; border-radius:50%; border:3px solid #22d3ee; background:radial-gradient(circle,#164e63,#020b14 70%); box-shadow:0 0 40px #0891b2, inset 0 0 40px #0891b2; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:56px; color:#a5f3fc; }
   .live { animation:pulse 1s infinite alternate; }
   @keyframes pulse { from { box-shadow:0 0 30px #0891b2; } to { box-shadow:0 0 90px #22d3ee; } }
@@ -19,7 +19,6 @@
   #buttons { display:flex; gap:10px; margin-bottom:14px; }
   button { background:#0c2a3a; color:#a5f3fc; border:1px solid #22d3ee; border-radius:12px; padding:10px 14px; font-size:15px; display:none; }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
 </head>
 <body>
 <div id="stats"><span id="clock"></span><span id="weather"></span><span id="battery"></span></div>
@@ -38,13 +37,14 @@ const chat = document.getElementById('chat');
 const cam = document.getElementById('cam');
 const btnOwner = document.getElementById('enrollOwner');
 const btnUser = document.getElementById('enrollUser');
+window.onerror = function(msg) { status.textContent = 'في غلطة: ' + msg; };
 let ws = null, micStream = null, micCtx = null, playCtx = null, camStream = null;
 let playTime = 0, sources = [], live = false, greeted = false;
 let currentBubble = {me: null, jarvis: null};
 let myPos = null;
 let currentSpeaker = null;
 let voiceBuffer = [];
-let faceMesh = null, faceResolver = null, faceTimer = null;
+let faceMesh = null, faceResolver = null, faceTimer = null, faceLoading = false;
 
 const PERMISSIONS = {
   tasks: 'المهام', memory: 'الذاكرة', learn: 'التعلم أونلاين',
@@ -55,8 +55,12 @@ const TOOL_PERMISSION = {
   create_assistant: 'assistants', add_user: 'users', learn_online: 'learn', route_to: 'route'
 };
 
-setInterval(() => document.getElementById('clock').textContent =
-  new Date().toLocaleTimeString('ar-EG', {hour:'numeric', minute:'2-digit'}), 1000);
+function tickClock() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('ar-EG', {hour:'numeric', minute:'2-digit'});
+}
+tickClock();
+setInterval(tickClock, 1000);
 
 function load(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch(e) { return []; } }
 function save(key, val) { localStorage.setItem(key, JSON.stringify(val)); }
@@ -153,19 +157,36 @@ async function recordVoicePrint() {
   const avg = k => prints.reduce((s, p) => s + p[k], 0) / prints.length;
   return {pitch: avg('pitch'), zcr: avg('zcr')};
 }
-function initFaceMesh() {
-  if (faceMesh || typeof FaceMesh === 'undefined') return;
-  faceMesh = new FaceMesh({locateFile: f =>
-    'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/' + f});
-  faceMesh.setOptions({maxNumFaces: 1, refineLandmarks: false,
-    minDetectionConfidence: 0.5, minTrackingConfidence: 0.5});
-  faceMesh.onResults(results => {
-    if (!faceResolver) return;
-    const resolve = faceResolver;
-    faceResolver = null;
-    const lm = results.multiFaceLandmarks && results.multiFaceLandmarks[0];
-    resolve(lm ? facePrint(lm) : null);
+function loadFaceLibrary() {
+  return new Promise(resolve => {
+    if (typeof FaceMesh !== 'undefined') return resolve(true);
+    if (faceLoading) return resolve(false);
+    faceLoading = true;
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js';
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.head.appendChild(s);
   });
+}
+async function initFaceMesh() {
+  if (faceMesh) return true;
+  const ok = await loadFaceLibrary();
+  if (!ok || typeof FaceMesh === 'undefined') return false;
+  try {
+    faceMesh = new FaceMesh({locateFile: f =>
+      'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/' + f});
+    faceMesh.setOptions({maxNumFaces: 1, refineLandmarks: false,
+      minDetectionConfidence: 0.5, minTrackingConfidence: 0.5});
+    faceMesh.onResults(results => {
+      if (!faceResolver) return;
+      const resolve = faceResolver;
+      faceResolver = null;
+      const lm = results.multiFaceLandmarks && results.multiFaceLandmarks[0];
+      resolve(lm ? facePrint(lm) : null);
+    });
+    return true;
+  } catch(e) { faceMesh = null; return false; }
 }
 function facePrint(lm) {
   const dist = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
@@ -175,8 +196,8 @@ function facePrint(lm) {
   return pairs.map(p => dist(p[0], p[1]) / eyeDist);
 }
 async function captureFacePrint() {
-  initFaceMesh();
-  if (!faceMesh) return null;
+  const ready = await initFaceMesh();
+  if (!ready) return null;
   status.textContent = 'بص للكاميرا ثانيتين عشان أحفظ وشك...';
   const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'user'}});
   cam.srcObject = stream;
@@ -207,8 +228,8 @@ function identifyFace(print) {
   return bestScore < 0.12 ? best : null;
 }
 async function startFaceWatch() {
-  initFaceMesh();
-  if (!faceMesh) return;
+  const ready = await initFaceMesh();
+  if (!ready) return;
   try {
     camStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'user'}});
     cam.srcObject = camStream;
@@ -401,24 +422,20 @@ async function handleTool(call) {
   ]}}));
 }
 async function start() {
-  let key = localStorage.getItem('geminiKey');
-  if (!key) {
-    key = prompt('الزق مفتاح Gemini هنا، هيتحفظ على موبايلك بس');
-    if (!key) return;
-    localStorage.setItem('geminiKey', key.trim());
-  }
-  status.textContent = 'ثانية واحدة يا هندسة، بجهز كل حاجة وبوصل...';
-  const realInfo = await getRealInfo();
-  greeted = false;
-  currentSpeaker = null;
-  updateButtons();
-  playCtx = new AudioContext({sampleRate: 24000});
-  ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + key);
-  ws.onopen = async () => {
-    ws.send(JSON.stringify({setup: {
-      model: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
-      generationConfig: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Charon'}}}
-      },
-      systemInstruction: {parts: [{text: 'انت جارفيس، واسمك المختصر G، المساعد الشخصي بتاع المهندس مصطفى صاحب الجهاز وله كل الصلاحيات. لو ناداك جارفيس أو G رد على طول. اتكلم دايماً بالعامية المصرية الإسكندرانية العادية زي كلام الشارع، مش فصحى ومش كلام مكتوب. الكلام طبيعي رايح جاي، ولو قاطعك اسكت فوراً واسمعه وبعدين رد. ردودك قصيرة وطبيعية إلا لو بتناقشوا موضوع. متقولش اسم المدينة، قول الحرارة وحالة الطريق على طول. عندك عقل خاص بيك: فكر وحلل واتناقش وقول رأيك واختلف لو شايف غير كده، بس فرق بين رأيك والمعلومة. قاعدة الصدق أهم قاعدة: ممنوع تألف أي معلومة أو رقم أو اسم أو تاريخ. لو متأ
+  try {
+    let key = localStorage.getItem('geminiKey');
+    if (!key) {
+      key = prompt('الزق مفتاح Gemini هنا، هيتحفظ على موبايلك بس');
+      if (!key) return;
+      localStorage.setItem('geminiKey', key.trim());
+    }
+    status.textContent = 'ثانية واحدة يا هندسة، بجهز كل حاجة وبوصل...';
+    const realInfo = await getRealInfo();
+    greeted = false;
+    currentSpeaker = null;
+    updateButtons();
+    playCtx = new AudioContext({sampleRate: 24000});
+    ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + key);
+    ws.onopen = async () => {
+      ws.send(JSON.stringify({setup: {
+        model: 'models/gemini-2.5-flash-native-audio-preview-1
