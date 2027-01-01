@@ -1837,4 +1837,153 @@ doAction=function(t){
   return _doActionWhats(t);
 };
 actBtn('💬 تجربة واتساب بيزنس',testWhats);
-// ===== نهاية إرسال واتساب بيزنس =====</script></body></html>
+// ===== نهاية إرسال واتساب بيزنس =====// ===== مدير الحسابات =====
+function accs(){try{return JSON.parse(localStorage.getItem('jarvisAccounts')||'{}')}catch(e){return{}}}
+function saveAccs(a){localStorage.setItem('jarvisAccounts',JSON.stringify(a))}
+async function connectAcc(name,fields){
+  let a=accs();a[name]=a[name]||{};
+  for(let f of fields){
+    if(!a[name][f[0]]){
+      let v=prompt(f[1]);
+      if(!v){status.textContent='اتلغى ربط '+name;return}
+      a[name][f[0]]=v.trim();saveAccs(a);
+    }
+  }
+  status.textContent='اتربط '+name+'، بجرب الاتصال...';
+  testAcc(name);
+}
+async function testAcc(name){
+  let a=accs()[name]||{};
+  try{
+    let r,j;
+    if(name==='فيسبوك'){r=await fetch('https://graph.facebook.com/v21.0/me?fields=name&access_token='+a.token);j=await r.json();if(j.error)throw new Error(j.error.message);status.textContent='فيسبوك شغال: '+j.name}
+    if(name==='انستجرام'){r=await fetch('https://graph.facebook.com/v21.0/'+a.igId+'?fields=username&access_token='+a.token);j=await r.json();if(j.error)throw new Error(j.error.message);status.textContent='انستجرام شغال: @'+j.username}
+    if(name==='تيليجرام'){r=await fetch('https://api.telegram.org/bot'+a.token+'/getMe');j=await r.json();if(!j.ok)throw new Error(j.description);status.textContent='تيليجرام شغال: @'+j.result.username}
+    if(name==='GitHub'){r=await fetch('https://api.github.com/user',{headers:{Authorization:'Bearer '+a.token}});j=await r.json();if(!j.login)throw new Error(j.message);status.textContent='GitHub شغال: '+j.login}
+    if(name==='تويتر'){r=await fetch('https://api.x.com/2/users/me',{headers:{Authorization:'Bearer '+a.token}});j=await r.json();if(j.errors)throw new Error(j.errors[0].detail);status.textContent='تويتر شغال: @'+j.data.username}
+    if(name==='يوتيوب'){r=await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',{headers:{Authorization:'Bearer '+a.token}});j=await r.json();if(j.error)throw new Error(j.error.message);status.textContent='يوتيوب شغال: '+j.items[0].snippet.title}
+    if(name==='تيك توك'){status.textContent='تيك توك اتحفظ، النشر منه محتاج موافقة تيك توك على التطبيق'}
+  }catch(e){status.textContent=name+' مربوط بس الاتصال فشل: '+e.message}
+}
+async function publishAcc(name,text){
+  let a=accs()[name];
+  if(!a){status.textContent=name+' مش مربوط، دوس زرار ربطه الأول';return}
+  status.textContent='بينشر على '+name+'...';
+  try{
+    let r,j;
+    if(name==='فيسبوك'){
+      r=await fetch('https://graph.facebook.com/v21.0/'+a.pageId+'/feed',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({message:text,access_token:a.token})});
+      j=await r.json();if(j.error)throw new Error(j.error.message);
+      status.textContent='اتنشر على فيسبوك، رقمه '+j.id;
+    }
+    if(name==='تيليجرام'){
+      r=await fetch('https://api.telegram.org/bot'+a.token+'/sendMessage',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({chat_id:a.chatId,text:text})});
+      j=await r.json();if(!j.ok)throw new Error(j.description);
+      status.textContent='اتنشر على تيليجرام';
+    }
+    if(name==='تويتر'){
+      r=await fetch('https://api.x.com/2/tweets',{method:'POST',
+        headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/json'},
+        body:JSON.stringify({text:text})});
+      j=await r.json();if(j.errors)throw new Error(j.errors[0].detail);
+      status.textContent='اتنشر على تويتر';
+    }
+    if(name==='انستجرام')status.textContent='انستجرام بينشر صور وفيديو بس، قولي انشر صورة على انستجرام';
+  }catch(e){status.textContent='النشر على '+name+' فشل: '+e.message}
+}
+actBtn('🔗 ربط فيسبوك',()=>connectAcc('فيسبوك',[['pageId','رقم الصفحة Page ID'],['token','مفتاح الصفحة Page Access Token']]));
+actBtn('🔗 ربط انستجرام',()=>connectAcc('انستجرام',[['igId','رقم حساب انستجرام IG ID'],['token','نفس مفتاح الصفحة']]));
+actBtn('🔗 ربط تيليجرام',()=>connectAcc('تيليجرام',[['token','مفتاح البوت من BotFather'],['chatId','رقم الشات أو القناة']]));
+actBtn('🔗 ربط GitHub',()=>connectAcc('GitHub',[['token','مفتاح GitHub']]));
+actBtn('🔗 ربط تويتر',()=>connectAcc('تويتر',[['token','مفتاح تويتر OAuth']]));
+actBtn('🔗 ربط يوتيوب',()=>connectAcc('يوتيوب',[['token','مفتاح يوتيوب OAuth']]));
+actBtn('🔗 ربط تيك توك',()=>connectAcc('تيك توك',[['token','مفتاح تيك توك']]));
+actBtn('📋 الحسابات المربوطة',function(){
+  let a=accs(),names=Object.keys(a);
+  status.textContent=names.length?'المربوط: '+names.join('، '):'لسه مفيش حساب مربوط';
+});
+const _doActionAcc=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionAcc(t);
+  let m=t.match(/انشر على\s+(فيسبوك|انستجرام|تيليجرام|تويتر)\s+(.+)/);
+  if(m){publishAcc(m[1],m[2]);return 1}
+  return _doActionAcc(t);
+};
+// ===== نهاية مدير الحسابات =====// ===== إصلاح حفظ المستودع والمفتاح =====
+githubCfg=async function(){
+  try{localStorage.setItem('jarvisTest','1')}catch(e){
+    status.textContent='المتصفح مانع الحفظ، افتح الصفحة من اللينك مش من ملف، واقفل وضع التصفح الخفي';
+    return null;
+  }
+  let repo=localStorage.getItem('jarvisRepoName');
+  if(!repo){
+    repo=prompt('اكتب اسم المستودع بصيغة اسمك/اسم-المستودع');
+    if(!repo)return null;
+    repo=repo.trim().replace('https://github.com/','').replace(/\/$/,'');
+    localStorage.setItem('jarvisRepoName',repo);
+  }
+  let token=localStorage.getItem('jarvisGhToken2');
+  if(!token){
+    token=prompt('الصق مفتاح GitHub هنا، هيتحفظ عندك بس');
+    if(!token)return null;
+    localStorage.setItem('jarvisGhToken2',token.trim());
+  }
+  return {repo:repo,token:token};
+};
+actBtn('🔑 نسيان المستودع والمفتاح',function(){
+  localStorage.removeItem('jarvisRepoName');
+  localStorage.removeItem('jarvisGhToken2');
+  status.textContent='اتمسحوا، دوس زرار GitHub واكتبهم من جديد';
+});
+// ===== نهاية إصلاح الحفظ =====// ===== زرار الحسابات الواحد =====
+document.querySelectorAll('button').forEach(function(b){
+  if(b.textContent.includes('🔗 ربط')||b.textContent.includes('📋 الحسابات'))b.style.display='none';
+});
+const ACC_PLATFORMS={
+ 'فيسبوك':[['pageId','رقم الصفحة Page ID'],['token','مفتاح الصفحة']],
+ 'انستجرام':[['igId','رقم حساب انستجرام'],['token','مفتاح الصفحة']],
+ 'واتساب بيزنس':[['phoneId','رقم تعريف الرقم'],['token','مفتاح واتساب']],
+ 'تيك توك':[['token','مفتاح تيك توك']],
+ 'تويتر':[['token','مفتاح تويتر']],
+ 'يوتيوب':[['token','مفتاح يوتيوب']],
+ 'تيليجرام':[['token','مفتاح البوت'],['chatId','رقم الشات أو القناة']],
+ 'GitHub':[['token','مفتاح GitHub']]
+};
+let accPanel=document.createElement('div');
+accPanel.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:none;overflow:auto;padding:20px;color:#fff;font-family:sans-serif';
+document.body.appendChild(accPanel);
+function openAccounts(){
+  let a=accs();
+  accPanel.innerHTML='<h2>الحسابات</h2>'+Object.keys(ACC_PLATFORMS).map(function(n){
+    return '<button onclick="openAccForm(\''+n+'\')" style="display:block;width:100%;margin:8px 0;padding:14px;font-size:17px;border-radius:10px">'+
+      n+(a[n]?' ✅ مربوط':'')+'</button>';
+  }).join('')+'<button onclick="accPanel.style.display=\'none\'" style="display:block;width:100%;margin:16px 0;padding:12px;border-radius:10px">قفل</button>';
+  accPanel.style.display='block';
+}
+function openAccForm(name){
+  let a=accs()[name]||{};
+  accPanel.innerHTML='<h2>ربط '+name+'</h2>'+ACC_PLATFORMS[name].map(function(f){
+    return '<label style="display:block;margin:12px 0 4px">'+f[1]+'</label>'+
+      '<input id="acc-'+f[0]+'" value="'+(a[f[0]]||'')+'" style="width:100%;padding:12px;border-radius:8px;font-size:16px">';
+  }).join('')+
+  '<button onclick="saveAccForm(\''+name+'\')" style="display:block;width:100%;margin:16px 0;padding:14px;font-size:17px;border-radius:10px">اربط الحساب</button>'+
+  '<button onclick="openAccounts()" style="display:block;width:100%;padding:12px;border-radius:10px">رجوع</button>';
+}
+function saveAccForm(name){
+  let a=accs();a[name]={};
+  for(let f of ACC_PLATFORMS[name]){
+    let v=document.getElementById('acc-'+f[0]).value.trim();
+    if(!v){alert('اكتب '+f[1]);return}
+    a[name][f[0]]=v;
+  }
+  saveAccs(a);
+  accPanel.style.display='none';
+  status.textContent='اتربط '+name+'، بجرب الاتصال...';
+  testAcc(name);
+}
+actBtn('👤 الحسابات',openAccounts);
+// ===== نهاية زرار الحسابات =====</script></body></html>
