@@ -214,4 +214,144 @@ bBackup.onclick=async()=>{
   status.textContent='نزلت نسخة من ذاكرته كلها عندك';
 };
 bar.appendChild(bBrain);bar.appendChild(bBackup);
-// ===== نهاية العقل والذاكرة الكبيرة =====</script></body></html>
+// ===== نهاية العقل والذاكرة الكبيرة =====// ===== بوابة الصوت والتركيز =====
+let focusMode=1,addressedUntil=0,lastOwnerAt=0,gateRecog=null;
+const _idVoice=idVoice;
+idVoice=function(f){
+  let p=_idVoice(f);
+  if(p&&p.owner)lastOwnerAt=Date.now();
+  return p;
+};
+const _play2=play;
+play=function(a){addressedUntil=Date.now()+25000;_play2(a)};
+function allowAudio(){
+  if(!focusMode)return 1;
+  let ownerVoice=Date.now()-lastOwnerAt<6000;
+  return ownerVoice&&Date.now()<addressedUntil;
+}
+setInterval(()=>{
+  if(ws&&ws.readyState==1&&!ws._gated){
+    ws._gated=1;
+    const _send=ws.send.bind(ws);
+    ws.send=function(data){
+      try{
+        let m=JSON.parse(data);
+        if(m.realtimeInput&&m.realtimeInput.audio&&!allowAudio())return;
+      }catch(e){}
+      _send(data);
+    };
+  }
+},500);
+function gateListen(){
+  let SR2=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR2||gateRecog)return;
+  gateRecog=new SR2();
+  gateRecog.lang='ar-EG';gateRecog.continuous=true;gateRecog.interimResults=true;
+  gateRecog.onresult=e=>{
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      let t=e.results[i][0].transcript.trim();
+      if(/ركز معايا|متتكلمش مع حد|ما تتكلمش مع حد|اسمعني انا بس/.test(t)){
+        focusMode=1;addressedUntil=Date.now()+25000;
+        status.textContent='🎯 مركز معاك انت بس، ناديني جي لو سكت شوية';
+        updFocusBtn();
+      }
+      if(/اسمع الكل|اتكلم عادي|الغي التركيز/.test(t)){
+        focusMode=0;status.textContent='بسمع الكل دلوقتي';updFocusBtn();
+      }
+      if(/(^|\s)(جي|جارفيس|يا جي)(\s|$)/.test(t))
+        addressedUntil=Date.now()+25000;
+    }
+  };
+  gateRecog.onend=()=>{if(live)try{gateRecog.start()}catch(e){}};
+  try{gateRecog.start()}catch(e){}
+}
+setInterval(()=>{if(live)gateListen()},2000);
+const bFocus=document.createElement('button');
+bFocus.style.display='block';
+function updFocusBtn(){bFocus.textContent=focusMode?'🎯 مركز معاك':'👥 بيسمع الكل'}
+bFocus.onclick=()=>{
+  focusMode=!focusMode;
+  if(focusMode)addressedUntil=Date.now()+25000;
+  status.textContent=focusMode?'🎯 مركز معاك انت بس':'👥 بيسمع الكل';
+  updFocusBtn();
+};
+updFocusBtn();bar.appendChild(bFocus);
+// ===== نهاية بوابة الصوت والتركيز =====// ===== التنزيل من الإنترنت =====
+async function saveBlob(blob,name){
+  if(window.showSaveFilePicker){
+    try{
+      let h=await showSaveFilePicker({suggestedName:name});
+      let w=await h.createWritable();
+      await w.write(blob);await w.close();
+      status.textContent='اتحفظ '+name+' في المكان اللي اخترته';
+      return;
+    }catch(e){if(e.name=='AbortError'){status.textContent='لغيت الحفظ';return}}
+  }
+  let a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  status.textContent='نزل '+name+' في فولدر التنزيلات';
+}
+async function downloadUrl(url,name){
+  status.textContent='بنزل من النت...';
+  try{
+    let r=await fetch(url);
+    if(!r.ok)throw new Error('الموقع رد بـ '+r.status);
+    let blob=await r.blob();
+    if(!name){
+      name=decodeURIComponent(url.split('/').pop().split('?')[0])||'jarvis-file';
+      if(!name.includes('.')){
+        let ext=(blob.type.split('/')[1]||'bin').split(';')[0];
+        name+='.'+ext;
+      }
+    }
+    await saveBlob(blob,name);
+    sendText('نزلت لك ملف اسمه '+name+' وحفظته، قولي تمام بجملة قصيرة');
+  }catch(e){
+    status.textContent='الموقع ده منع التنزيل المباشر، هفتحهولك تنزله بايدك';
+    window.open(url,'_blank');
+  }
+}
+async function findAndDownload(q){
+  status.textContent='بدور على '+q+'...';
+  try{
+    let api='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*'
+      +'&generator=search&gsrsearch='+encodeURIComponent(q)+' filetype:bitmap'
+      +'&gsrlimit=1&prop=imageinfo&iiprop=url';
+    let d=await(await fetch(api)).json();
+    let pages=d.query&&d.query.pages?Object.values(d.query.pages):[];
+    let url=pages.length&&pages[0].imageinfo?pages[0].imageinfo[0].url:null;
+    if(url)return downloadUrl(url);
+  }catch(e){}
+  status.textContent='ملقيتش تنزيل مباشر، هفتح لك البحث تختار بنفسك';
+  window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank');
+}
+function downloadCommand(t){
+  if(!/نزل|حمل|داونلود|download/i.test(t))return 0;
+  let url=(t.match(/https?:\/\/\S+/)||[])[0];
+  if(url){downloadUrl(url);return 1}
+  let q=t.replace(/.*(نزل|حمل|داونلود|download)/i,'')
+    .replace(/^(لي|لنا|من النت|من الانترنت|صورة|صور)\s*/g,'').trim();
+  if(q.length>2){findAndDownload(q);return 1}
+  return 0;
+}
+const _sendText2=sendText;
+sendText=function(t){if(downloadCommand(t))return;_sendText2(t)};
+let dlBuf='',dlTimer=null;
+const _addMsg2=addMsg;
+addMsg=function(t,w){
+  _addMsg2(t,w);
+  if(w=='me'){
+    dlBuf+=t;clearTimeout(dlTimer);
+    dlTimer=setTimeout(()=>{downloadCommand(dlBuf);dlBuf=''},2000);
+  }
+};
+const bDl=document.createElement('button');
+bDl.textContent='⬇ تنزيل';bDl.style.display='block';
+bDl.onclick=()=>{
+  let q=prompt('حط لينك الملف، أو اكتب اللي عايز تنزله');
+  if(!q)return;
+  if(/^https?:\/\//.test(q.trim()))downloadUrl(q.trim());
+  else findAndDownload(q.trim());
+};
+bar.appendChild(bDl);
+// ===== نهاية التنزيل من الإنترنت =====</script></body></html>
