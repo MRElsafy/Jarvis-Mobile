@@ -783,4 +783,84 @@ document.querySelectorAll('#drawer button').forEach(b=>{
   if(b.textContent.includes('استيراد جهات الاتصال'))
     b.textContent='📇 اختار من جهات الاتصال';
 });
-// ===== نهاية إخفاء جهة الاتصال اليدوية =====</script></body></html>
+// ===== نهاية إخفاء جهة الاتصال اليدوية =====// ===== جهات الاتصال بأرقامها وشبكاتها =====
+function networkOf(phone){
+  let p=phone.replace(/\D/g,'');
+  if(p.startsWith('20'))p='0'+p.slice(2);
+  return {'010':'فودافون','011':'اتصالات','012':'أورانج موبينيل','015':'وي'}[p.slice(0,3)]||'شبكة مش معروفة';
+}
+function saveContacts(list){
+  let c=contacts(),n=0;
+  list.forEach(x=>{
+    if(!x.name||!x.phones||!x.phones.length)return;
+    let name=x.name.trim();
+    let old=c[name]?[].concat(c[name]):[];
+    c[name]=[...new Set([...old,...x.phones.map(p=>p.trim())])];
+    n++;
+  });
+  localStorage.setItem('jarvisContacts',JSON.stringify(c));
+  status.textContent='اتحفظ '+n+' اسم بكل أرقامهم، قولي كلم مين';
+  sendText('تنبيه داخلي: استوردت '+n+' جهة اتصال بكل أرقامهم وشبكاتهم. قولي تمام بجملة قصيرة من غير ما تذكر التنبيه');
+}
+function findContact(name){
+  let c=contacts();
+  for(let k in c)if(name.toLowerCase().includes(k.toLowerCase())
+    ||k.toLowerCase().includes(name.toLowerCase()))
+    return{name:k,phones:[].concat(c[k])};
+  let num=name.match(/[\d+]{8,}/);
+  return num?{name:num[0],phones:[num[0]]}:null;
+}
+function pickPhone(c){
+  if(c.phones.length==1)return c.phones[0];
+  let list=c.phones.map((p,i)=>(i+1)+' '+p+' '+networkOf(p)).join('\n');
+  let ch=prompt(c.name+' له '+c.phones.length+' أرقام، أكلم أنهي؟ اكتب الرقم:\n'+list);
+  return c.phones[parseInt(ch)-1]||null;
+}
+const _doActionOld=doAction;
+doAction=function(t){
+  let m;
+  if(m=t.match(/(?:اتصل|كلم|رن على)\s+(.+)/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='مش لاقي '+m[1]+' في جهات الاتصال المحفوظة';return 1}
+    let phone=pickPhone(c);
+    if(!phone)return 1;
+    status.textContent='بتصل بـ '+c.name+' على '+networkOf(phone)
+      +'، اختار الشريحة من شاشة الاتصال';
+    openLink('tel:'+phone);
+    return 1;
+  }
+  if(m=t.match(/واتساب\s+(?:ل|لـ)?(.+?)(?:\s+وقول[هة]?\s+(.+))?$/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='مش لاقي '+m[1];return 1}
+    let phone=pickPhone(c);
+    if(!phone)return 1;
+    phone=phone.replace(/\D/g,'');
+    if(phone.startsWith('0'))phone='20'+phone.slice(1);
+    openLink('https://wa.me/'+phone+(m[2]?'?text='+encodeURIComponent(m[2]):''));
+    status.textContent='فتحت واتساب '+c.name+'، دوس إرسال';
+    return 1;
+  }
+  return _doActionOld(t);
+};
+let oldBtn=null;
+document.querySelectorAll('button').forEach(b=>{
+  if(b.textContent.includes('جهة اتصال')||b.textContent.includes('جهات الاتصال')){
+    oldBtn=b;b.style.display='none';
+  }
+});
+let bContacts=document.createElement('button');
+bContacts.textContent='📇 جهات الاتصال';bContacts.style.display='block';
+bContacts.onclick=async()=>{
+  if(!navigator.contacts||!navigator.contacts.select){
+    status.textContent='المتصفح ده مش بيدعم فتح جهات الاتصال، جرب كروم';
+    return;
+  }
+  try{
+    let picked=await navigator.contacts.select(['name','tel'],{multiple:true});
+    if(picked.length)saveContacts(picked.map(p=>({
+      name:p.name&&p.name[0],phones:p.tel||[]
+    })));
+  }catch(e){status.textContent='لغيت اختيار جهات الاتصال'}
+};
+(oldBtn?oldBtn.parentElement:document.body).appendChild(bContacts);
+// ===== نهاية جهات الاتصال بأرقامها وشبكاتها =====</script></body></html>
