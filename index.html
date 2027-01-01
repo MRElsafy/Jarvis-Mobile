@@ -2123,4 +2123,152 @@ async function autoClean(){
   }catch(e){status.textContent='التنظيف فشل: '+e.message}
 }
 actBtn('🧹 تنظيف تلقائي',autoClean);
-// ===== نهاية التنظيف التلقائي =====</script></body></html>
+// ===== نهاية التنظيف التلقائي =====// ===== محرك تعديل نفسه =====
+let pendingEdit=null;
+async function ghFile(cfg){
+  let api='https://api.github.com/repos/'+cfg.repo+'/contents/index.html';
+  let r=await fetch(api,{headers:{Authorization:'Bearer '+cfg.token}});
+  let j=await r.json();
+  if(!j.content)throw new Error(j.message||'ملقيتش الملف');
+  return {api:api,sha:j.sha,src:decodeURIComponent(escape(atob(j.content.replace(/\n/g,''))))};
+}
+async function ghCommit(cfg,file,src,msg){
+  let r=await fetch(file.api,{
+    method:'PUT',
+    headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},
+    body:JSON.stringify({message:msg,content:btoa(unescape(encodeURIComponent(src))),sha:file.sha})
+  });
+  let j=await r.json();
+  if(j.message&&!j.commit)throw new Error(j.message);
+}
+let previewBox=document.createElement('div');
+previewBox.style.cssText='position:fixed;inset:0;background:#0b1220;color:#e5e7eb;z-index:9999;display:none;flex-direction:column;padding:16px;overflow:auto;font-family:sans-serif';
+document.body.appendChild(previewBox);
+function showPreview(){
+  if(!pendingEdit)return;
+  previewBox.innerHTML=
+    '<h3 style="margin:0 0 6px">معاينة تعديل: '+pendingEdit.title+'</h3>'+
+    '<div style="opacity:.8;margin-bottom:10px">'+pendingEdit.desc+'</div>'+
+    '<pre style="background:#111827;padding:12px;border-radius:10px;white-space:pre-wrap;direction:ltr;text-align:left;font-size:12px;flex:1">'+
+    pendingEdit.code.replace(/</g,'&lt;')+'</pre>'+
+    '<input id="fixNote" placeholder="في مشكلة في..." style="padding:12px;border-radius:10px;border:0;margin:10px 0;width:100%;box-sizing:border-box">'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+    '<button id="pvReplace" style="flex:1;padding:14px;border-radius:10px;border:0;background:#16a34a;color:#fff;font-size:16px">تمام، استبدل</button>'+
+    '<button id="pvFix" style="flex:1;padding:14px;border-radius:10px;border:0;background:#d97706;color:#fff;font-size:16px">في مشكلة، عدّلها</button>'+
+    '<button id="pvReject" style="flex:1;padding:14px;border-radius:10px;border:0;background:#374151;color:#fff;font-size:16px">ارفض</button></div>';
+  previewBox.style.display='flex';
+  document.getElementById('pvReplace').onclick=function(){
+    previewBox.style.display='none';applyEdit();
+  };
+  document.getElementById('pvReject').onclick=function(){
+    pendingEdit=null;previewBox.style.display='none';status.textContent='اترفض التعديل';
+  };
+  document.getElementById('pvFix').onclick=function(){
+    let note=document.getElementById('fixNote').value.trim();
+    if(note)reviseEdit(note);
+  };
+}
+async function selfEdit(desc){
+  status.textContent='بيحوّل وصفك لكود...';
+  try{
+    let code=await askGeminiText(
+      'اكتب كود JavaScript فقط بدون أي شرح وبدون علامات markdown، يتنفذ داخل صفحة ويب موجودة فيها: '+
+      'status لعرض الحالة، actBtn(الاسم,الدالة) لإضافة زرار في الدرج، doAction(النص) لمعالجة الأوامر ويرجع 1 لو نفذ، '+
+      'askGeminiText(السؤال) ويرجع نص، showDraft(العنوان,النص) لعرض نتيجة. '+
+      'ابدأ الكود بسطر: // ===== اسم الأداة ===== واختمه بسطر: // ===== نهاية اسم الأداة ===== '+
+      'الواجهة بالعامية المصرية. المطلوب: '+desc);
+    code=code.replace(/```javascript|```js|```/g,'').trim();
+    new Function(code);
+    let title=(code.match(/\/\/ ===== (.+?) =====/)||[])[1]||'أداة جديدة';
+    pendingEdit={code:code,title:title,desc:desc};
+    showPreview();
+  }catch(e){status.textContent='معرفش يجهز التعديل: '+e.message}
+}
+async function reviseEdit(note){
+  if(!pendingEdit)return;
+  status.textContent='بيعدل حسب ملحوظتك...';
+  try{
+    let code=await askGeminiText(
+      'ده كود JavaScript:\n'+pendingEdit.code+
+      '\nفيه مشكلة: '+note+
+      '\nرجع الكود كامل بعد الإصلاح فقط، بدون شرح وبدون علامات markdown، وبنفس سطر البداية والنهاية المعلمين.');
+    code=code.replace(/```javascript|```js|```/g,'').trim();
+    new Function(code);
+    pendingEdit.code=code;
+    showPreview();
+    status.textContent='اتعدل، راجع المعاينة تاني';
+  }catch(e){status.textContent='التعديل فشل: '+e.message}
+}
+async function applyEdit(){
+  if(!pendingEdit)return;
+  let cfg=await githubCfg();if(!cfg)return;
+  status.textContent='بيحفظ القديمة وبيرفع التعديل...';
+  try{
+    let file=await ghFile(cfg);
+    localStorage.setItem('jarvisBackup',file.src);
+    let stamp=new Date().toISOString().replace(/[:.]/g,'-');
+    await fetch('https://api.github.com/repos/'+cfg.repo+'/contents/backups/'+stamp+'.html',{
+      method:'PUT',
+      headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},
+      body:JSON.stringify({message:'نسخة مرجعية قبل تعديل '+pendingEdit.title,
+        content:btoa(unescape(encodeURIComponent(file.src)))})
+    });
+    let parts=file.src.split(/(?=\/\/ ===== )/);
+    let kept=parts.filter(function(p){
+      let m=p.match(/^\/\/ ===== (.+?) =====/);
+      return !(m&&m[1]===pendingEdit.title);
+    });
+    let src=kept.join('').replace('</script>',pendingEdit.code+'\n</script>');
+    await ghCommit(cfg,file,src,'إضافة أداة: '+pendingEdit.title);
+    status.textContent='اترفع تعديل '+pendingEdit.title+'، حدث الصفحة بعد دقيقة وهيظهر';
+    pendingEdit=null;
+  }catch(e){status.textContent='الرفع فشل: '+e.message}
+}
+async function removeTool(name){
+  let cfg=await githubCfg();if(!cfg)return;
+  try{
+    let file=await ghFile(cfg);
+    localStorage.setItem('jarvisBackup',file.src);
+    let parts=file.src.split(/(?=\/\/ ===== )/);
+    let removed=[];
+    let kept=parts.filter(function(p){
+      let m=p.match(/^\/\/ ===== (.+?) =====/);
+      if(m&&m[1].includes(name)){removed.push(m[1]);return false}
+      return true;
+    });
+    if(!removed.length){status.textContent='ملقيتش أداة بالاسم ده';return}
+    await ghCommit(cfg,file,kept.join(''),'شيل أداة: '+removed.join('، '));
+    status.textContent='اتشال: '+removed.join('، ')+'، حدث بعد دقيقة';
+  }catch(e){status.textContent='الشيل فشل: '+e.message}
+}
+async function restoreBackup(){
+  let cfg=await githubCfg();if(!cfg)return;
+  status.textContent='بيجيب أحدث نسخة مرجعية...';
+  try{
+    let r=await fetch('https://api.github.com/repos/'+cfg.repo+'/contents/backups',
+      {headers:{Authorization:'Bearer '+cfg.token}});
+    let list=await r.json();
+    if(!Array.isArray(list)||!list.length)throw new Error('مفيش نسخ مرجعية');
+    let last=list[list.length-1];
+    let fr=await fetch(last.url,{headers:{Authorization:'Bearer '+cfg.token}});
+    let fj=await fr.json();
+    let src=decodeURIComponent(escape(atob(fj.content.replace(/\n/g,''))));
+    let file=await ghFile(cfg);
+    await ghCommit(cfg,file,src,'استرجاع نسخة مرجعية '+last.name);
+    status.textContent='رجعنا لنسخة '+last.name+'، حدث بعد دقيقة';
+  }catch(e){status.textContent='الاسترجاع فشل: '+e.message}
+}
+const _doActionSelf=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionSelf(t);
+  let m=t.match(/^(?:عدل نفسك|ضيف أداة|اعمل أداة)[:\s]+(.+)/);
+  if(m){selfEdit(m[1]);return 1}
+  if(pendingEdit&&/^(?:استبدل|نفذ التعديل)/.test(t)){previewBox.style.display='none';applyEdit();return 1}
+  if(pendingEdit&&/في مشكلة/.test(t)){reviseEdit(t);return 1}
+  if(pendingEdit&&/ارفض/.test(t)){pendingEdit=null;previewBox.style.display='none';status.textContent='اترفض التعديل';return 1}
+  m=t.match(/^شيل أداة\s+(.+)/);
+  if(m){removeTool(m[1].trim());return 1}
+  if(/استرجع النسخة القديمة|رجع النسخة القديمة/.test(t)){restoreBackup();return 1}
+  return _doActionSelf(t);
+};
+// ===== نهاية محرك تعديل نفسه =====</script></body></html>
