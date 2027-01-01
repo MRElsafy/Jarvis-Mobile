@@ -2017,4 +2017,72 @@ doAction=function(t){
   return _doActionTasks(t);
 };
 tasks();
-// ===== نهاية ذاكرة المهام =====</script></body></html>
+// ===== نهاية ذاكرة المهام =====// ===== منع فتح التطبيقات وشيل الزرارير القديمة =====
+const APP_NAMES=['جيميل','Gmail','لينكدإن','LinkedIn','انستجرام','Instagram','تيك توك','TikTok','فيسبوك','Facebook','واتساب','WhatsApp','يوتيوب','YouTube','تويتر','Twitter'];
+function killAppButtons(){
+  document.querySelectorAll('button,a').forEach(function(el){
+    let txt=el.textContent.trim();
+    if(txt.includes('الحسابات'))return;
+    let isAppBtn=APP_NAMES.some(function(n){return txt===n||txt.startsWith(n+' ')||txt.endsWith(' '+n)});
+    let href=el.getAttribute&&el.getAttribute('href')||'';
+    let isAppLink=/facebook\.com|instagram\.com|tiktok\.com|linkedin\.com|mail\.google|youtube\.com|wa\.me|twitter\.com|x\.com/.test(href);
+    if(isAppBtn||isAppLink)el.style.display='none';
+  });
+}
+killAppButtons();
+new MutationObserver(killAppButtons).observe(document.body,{childList:true,subtree:true});
+document.addEventListener('click',function(e){
+  let a=e.target.closest&&e.target.closest('a');
+  if(a&&/facebook\.com|instagram\.com|tiktok\.com|linkedin\.com|mail\.google|youtube\.com|wa\.me/.test(a.href)){
+    e.preventDefault();
+    status.textContent='مش هفتح تطبيق، اربط الحساب من زرار الحسابات وأنا أديره من هنا';
+  }
+},true);
+// ===== نهاية منع فتح التطبيقات =====// ===== منظف الكود القديم =====
+function cleanCode(){
+  let inp=document.createElement('input');
+  inp.type='file';inp.accept='.html';
+  inp.onchange=function(){
+    let file=inp.files[0];if(!file)return;
+    file.text().then(function(src){
+      let blockRe=/\/\/ ===== (.+?) =====[\s\S]*?\/\/ ===== نهاية[^\n]*\n?/g;
+      let blocks=[...src.matchAll(blockRe)];
+      if(!blocks.length){status.textContent='ملقيتش إضافات معلمة في الملف ده';return}
+      let lastIndex={};
+      blocks.forEach(function(b,i){lastIndex[b[1]]=i});
+      let removed=[];
+      let cleaned=src.replace(blockRe,function(full,title){
+        let idx=blocks.findIndex(function(b){return b[0]===full});
+        return full;
+      });
+      // مسح النسخ القديمة المكررة والإبقاء على الأحدث
+      let seen={};
+      let parts=src.split(/(?=\/\/ ===== )/);
+      cleaned=parts.filter(function(part){
+        let m=part.match(/^\/\/ ===== (.+?) =====/);
+        if(!m)return true;
+        if(seen[m[1]]){removed.push(m[1]);return false}
+        seen[m[1]]=true;return true;
+      }).join('');
+      // عكس الترتيب في الفلترة: الأحدث آخر نسخة، فنعيد البناء من الآخر
+      let revSeen={},keep=[];
+      for(let i=parts.length-1;i>=0;i--){
+        let m=parts[i].match(/^\/\/ ===== (.+?) =====/);
+        if(m&&revSeen[m[1]]){if(!removed.includes(m[1]))removed.push(m[1]);continue}
+        if(m)revSeen[m[1]]=true;
+        keep.unshift(parts[i]);
+      }
+      cleaned=keep.join('');
+      let blob=new Blob([cleaned],{type:'text/html'});
+      let a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download='index.html';
+      a.click();
+      status.textContent='اتنضف ونزل ملف جديد، اتشال: '+(removed.join('، ')||'مفيش تكرار')+
+        '، والإضافات الباقية: '+Object.keys(revSeen).join('، ');
+    });
+  };
+  inp.click();
+}
+actBtn('🧹 تنظيف الكود القديم',cleanCode);
+// ===== نهاية منظف الكود =====</script></body></html>
