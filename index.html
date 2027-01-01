@@ -863,4 +863,301 @@ bContacts.onclick=async()=>{
   }catch(e){status.textContent='لغيت اختيار جهات الاتصال'}
 };
 (oldBtn?oldBtn.parentElement:document.body).appendChild(bContacts);
-// ===== نهاية جهات الاتصال بأرقامها وشبكاتها =====</script></body></html>
+// ===== نهاية جهات الاتصال بأرقامها وشبكاتها =====// ===== فتح نضيف =====
+let oldChatEls=[...document.querySelectorAll(
+  '#chat,#history,#messages,#log,#draft,#conversation,.chat,.history,.messages,.log,.draft'
+)].filter(function(el){return !el.querySelector('input,textarea')});
+oldChatEls.forEach(function(el){el.style.display='none'});
+let chatShown=false;
+actBtn('🗂 المحادثات القديمة',function(){
+  chatShown=!chatShown;
+  oldChatEls.forEach(function(el){el.style.display=chatShown?'':'none'});
+  status.textContent=chatShown?'دي المحادثات القديمة':'اتقفلت، الواجهة نضيفة';
+});
+// ===== نهاية فتح نضيف =====https://api.github.com/repos/'+cfg.repo+'/contents/index.html// ===== التنظيف التلقائي من GitHub =====
+document.querySelectorAll('button').forEach(function(b){
+  if(b.textContent.includes('تنظيف الكود القديم'))b.style.display='none';
+});
+async function autoClean(){
+  let cfg=await githubCfg();if(!cfg)return;
+  status.textContent='بيجيب الملف من GitHub وبينضفه...';
+  try{
+    let api='https://api.github.com/repos/'+cfg.repo+'/contents/index.html';
+    let r=await fetch(api,{headers:{Authorization:'Bearer '+cfg.token}});
+    let j=await r.json();
+    if(!j.content)throw new Error(j.message||'ملقيتش الملف');
+    let src=decodeURIComponent(escape(atob(j.content.replace(/\n/g,''))));
+    let parts=src.split(/(?=\/\/ ===== )/);
+    let seen={},removed=[],keep=[];
+    for(let i=parts.length-1;i>=0;i--){
+      let m=parts[i].match(/^\/\/ ===== (.+?) =====/);
+      if(m&&seen[m[1]]){removed.push(m[1]);continue}
+      if(m)seen[m[1]]=true;
+      keep.unshift(parts[i]);
+    }
+    if(!removed.length){status.textContent='الملف نضيف، مفيش نسخ قديمة مكررة';return}
+    let cleaned=keep.join('');
+    let put=await fetch(api,{
+      method:'PUT',
+      headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},
+      body:JSON.stringify({
+        message:'تنظيف النسخ القديمة المكررة',
+        content:btoa(unescape(encodeURIComponent(cleaned))),
+        sha:j.sha
+      })
+    });
+    let pj=await put.json();
+    if(pj.message&&!pj.commit)throw new Error(pj.message);
+    status.textContent='اتنضف واترفع، اتشال: '+removed.join('، ')+'. حدث الصفحة بعد دقيقة';
+  }catch(e){status.textContent='التنظيف فشل: '+e.message}
+}
+actBtn('🧹 تنظيف تلقائي',autoClean);
+// ===== نهاية التنظيف التلقائي =====// ===== منظف الكود القديم =====
+function cleanCode(){
+  let inp=document.createElement('input');
+  inp.type='file';inp.accept='.html';
+  inp.onchange=function(){
+    let file=inp.files[0];if(!file)return;
+    file.text().then(function(src){
+      let blockRe=/\/\/ ===== (.+?) =====[\s\S]*?\/\/ ===== نهاية[^\n]*\n?/g;
+      let blocks=[...src.matchAll(blockRe)];
+      if(!blocks.length){status.textContent='ملقيتش إضافات معلمة في الملف ده';return}
+      let lastIndex={};
+      blocks.forEach(function(b,i){lastIndex[b[1]]=i});
+      let removed=[];
+      let cleaned=src.replace(blockRe,function(full,title){
+        let idx=blocks.findIndex(function(b){return b[0]===full});
+        return full;
+      });
+      // مسح النسخ القديمة المكررة والإبقاء على الأحدث
+      let seen={};
+      let parts=src.split(/(?=\/\/ ===== )/);
+      cleaned=parts.filter(function(part){
+        let m=part.match(/^\/\/ ===== (.+?) =====/);
+        if(!m)return true;
+        if(seen[m[1]]){removed.push(m[1]);return false}
+        seen[m[1]]=true;return true;
+      }).join('');
+      // عكس الترتيب في الفلترة: الأحدث آخر نسخة، فنعيد البناء من الآخر
+      let revSeen={},keep=[];
+      for(let i=parts.length-1;i>=0;i--){
+        let m=parts[i].match(/^\/\/ ===== (.+?) =====/);
+        if(m&&revSeen[m[1]]){if(!removed.includes(m[1]))removed.push(m[1]);continue}
+        if(m)revSeen[m[1]]=true;
+        keep.unshift(parts[i]);
+      }
+      cleaned=keep.join('');
+      let blob=new Blob([cleaned],{type:'text/html'});
+      let a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download='index.html';
+      a.click();
+      status.textContent='اتنضف ونزل ملف جديد، اتشال: '+(removed.join('، ')||'مفيش تكرار')+
+        '، والإضافات الباقية: '+Object.keys(revSeen).join('، ');
+    });
+  };
+  inp.click();
+}
+actBtn('🧹 تنظيف الكود القديم',cleanCode);
+// ===== نهاية منظف الكود =====// ===== منع فتح التطبيقات وشيل الزرارير القديمة =====
+const APP_NAMES=['جيميل','Gmail','لينكدإن','LinkedIn','انستجرام','Instagram','تيك توك','TikTok','فيسبوك','Facebook','واتساب','WhatsApp','يوتيوب','YouTube','تويتر','Twitter'];
+function killAppButtons(){
+  document.querySelectorAll('button,a').forEach(function(el){
+    let txt=el.textContent.trim();
+    if(txt.includes('الحسابات'))return;
+    let isAppBtn=APP_NAMES.some(function(n){return txt===n||txt.startsWith(n+' ')||txt.endsWith(' '+n)});
+    let href=el.getAttribute&&el.getAttribute('href')||'';
+    let isAppLink=/facebook\.com|instagram\.com|tiktok\.com|linkedin\.com|mail\.google|youtube\.com|wa\.me|twitter\.com|x\.com/.test(href);
+    if(isAppBtn||isAppLink)el.style.display='none';
+  });
+}
+killAppButtons();
+new MutationObserver(killAppButtons).observe(document.body,{childList:true,subtree:true});
+document.addEventListener('click',function(e){
+  let a=e.target.closest&&e.target.closest('a');
+  if(a&&/facebook\.com|instagram\.com|tiktok\.com|linkedin\.com|mail\.google|youtube\.com|wa\.me/.test(a.href)){
+    e.preventDefault();
+    status.textContent='مش هفتح تطبيق، اربط الحساب من زرار الحسابات وأنا أديره من هنا';
+  }
+},true);
+// ===== نهاية منع فتح التطبيقات =====// ===== ذاكرة المهام الدائمة =====
+const SEED_TASKS=[
+ {id:'guard',text:'جرد: حماية الحسابات، مراقبة تنبيهات الدخول، نسخ احتياطية، فحص الروابط المشبوهة، تسجيل أي محاولة غريبة'},
+ {id:'accounts',text:'إدارة الحسابات المربوطة: نشر ورد على التعليقات ومتابعة الأداء بموافقة مصطفى'},
+ {id:'alerts',text:'تنبيه مصطفى فورًا بأي حاجة مهمة على واتساب بيزنس'}
+];
+function tasks(){
+  let t=[];try{t=JSON.parse(localStorage.getItem('jarvisTasks')||'[]')}catch(e){}
+  for(let s of SEED_TASKS)if(!t.find(x=>x.id===s.id))t.push(s);
+  localStorage.setItem('jarvisTasks',JSON.stringify(t));
+  return t;
+}
+function showTasks(){
+  let t=tasks();
+  showDraft('مهامي الثابتة اللي مش بنساها',t.map((x,i)=>(i+1)+'. '+x.text).join('\n'));
+}
+const _doActionTasks=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionTasks(t);
+  if(/مهامك|فاكر مهامك|ايه مهامك/.test(t)){showTasks();return 1}
+  let m=t.match(/افتكر مهمة\s+(.+)/);
+  if(m){
+    let list=tasks();
+    list.push({id:'t'+Date.now(),text:m[1]});
+    localStorage.setItem('jarvisTasks',JSON.stringify(list));
+    status.textContent='اتحفظت مهمة جديدة ومش هنساها';
+    return 1;
+  }
+  return _doActionTasks(t);
+};
+tasks();
+// ===== نهاية ذاكرة المهام =====// ===== زرار الحسابات الواحد =====
+document.querySelectorAll('button').forEach(function(b){
+  if(b.textContent.includes('🔗 ربط')||b.textContent.includes('📋 الحسابات'))b.style.display='none';
+});
+const ACC_PLATFORMS={
+ 'فيسبوك':[['pageId','رقم الصفحة Page ID'],['token','مفتاح الصفحة']],
+ 'انستجرام':[['igId','رقم حساب انستجرام'],['token','مفتاح الصفحة']],
+ 'واتساب بيزنس':[['phoneId','رقم تعريف الرقم'],['token','مفتاح واتساب']],
+ 'تيك توك':[['token','مفتاح تيك توك']],
+ 'تويتر':[['token','مفتاح تويتر']],
+ 'يوتيوب':[['token','مفتاح يوتيوب']],
+ 'تيليجرام':[['token','مفتاح البوت'],['chatId','رقم الشات أو القناة']],
+ 'GitHub':[['token','مفتاح GitHub']]
+};
+let accPanel=document.createElement('div');
+accPanel.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:none;overflow:auto;padding:20px;color:#fff;font-family:sans-serif';
+document.body.appendChild(accPanel);
+function openAccounts(){
+  let a=accs();
+  accPanel.innerHTML='<h2>الحسابات</h2>'+Object.keys(ACC_PLATFORMS).map(function(n){
+    return '<button onclick="openAccForm(\''+n+'\')" style="display:block;width:100%;margin:8px 0;padding:14px;font-size:17px;border-radius:10px">'+
+      n+(a[n]?' ✅ مربوط':'')+'</button>';
+  }).join('')+'<button onclick="accPanel.style.display=\'none\'" style="display:block;width:100%;margin:16px 0;padding:12px;border-radius:10px">قفل</button>';
+  accPanel.style.display='block';
+}
+function openAccForm(name){
+  let a=accs()[name]||{};
+  accPanel.innerHTML='<h2>ربط '+name+'</h2>'+ACC_PLATFORMS[name].map(function(f){
+    return '<label style="display:block;margin:12px 0 4px">'+f[1]+'</label>'+
+      '<input id="acc-'+f[0]+'" value="'+(a[f[0]]||'')+'" style="width:100%;padding:12px;border-radius:8px;font-size:16px">';
+  }).join('')+
+  '<button onclick="saveAccForm(\''+name+'\')" style="display:block;width:100%;margin:16px 0;padding:14px;font-size:17px;border-radius:10px">اربط الحساب</button>'+
+  '<button onclick="openAccounts()" style="display:block;width:100%;padding:12px;border-radius:10px">رجوع</button>';
+}
+function saveAccForm(name){
+  let a=accs();a[name]={};
+  for(let f of ACC_PLATFORMS[name]){
+    let v=document.getElementById('acc-'+f[0]).value.trim();
+    if(!v){alert('اكتب '+f[1]);return}
+    a[name][f[0]]=v;
+  }
+  saveAccs(a);
+  accPanel.style.display='none';
+  status.textContent='اتربط '+name+'، بجرب الاتصال...';
+  testAcc(name);
+}
+actBtn('👤 الحسابات',openAccounts);
+// ===== نهاية زرار الحسابات =====// ===== مدير الحسابات =====
+function accs(){try{return JSON.parse(localStorage.getItem('jarvisAccounts')||'{}')}catch(e){return{}}}
+function saveAccs(a){localStorage.setItem('jarvisAccounts',JSON.stringify(a))}
+async function connectAcc(name,fields){
+  let a=accs();a[name]=a[name]||{};
+  for(let f of fields){
+    if(!a[name][f[0]]){
+      let v=prompt(f[1]);
+      if(!v){status.textContent='اتلغى ربط '+name;return}
+      a[name][f[0]]=v.trim();saveAccs(a);
+    }
+  }
+  status.textContent='اتربط '+name+'، بجرب الاتصال...';
+  testAcc(name);
+}
+async function testAcc(name){
+  let a=accs()[name]||{};
+  try{
+    let r,j;
+    if(name==='فيسبوك'){r=await fetch('https://graph.facebook.com/v21.0/me?fields=name&access_token='+a.token);j=await r.json();if(j.error)throw new Error(j.error.message);status.textContent='فيسبوك شغال: '+j.name}
+    if(name==='انستجرام'){r=await fetch('https://graph.facebook.com/v21.0/'+a.igId+'?fields=username&access_token='+a.token);j=await r.json();if(j.error)throw new Error(j.error.message);status.textContent='انستجرام شغال: @'+j.username}
+    if(name==='تيليجرام'){r=await fetch('https://api.telegram.org/bot'+a.token+'/getMe');j=await r.json();if(!j.ok)throw new Error(j.description);status.textContent='تيليجرام شغال: @'+j.result.username}
+    if(name==='GitHub'){r=await fetch('https://api.github.com/user',{headers:{Authorization:'Bearer '+a.token}});j=await r.json();if(!j.login)throw new Error(j.message);status.textContent='GitHub شغال: '+j.login}
+    if(name==='تويتر'){r=await fetch('https://api.x.com/2/users/me',{headers:{Authorization:'Bearer '+a.token}});j=await r.json();if(j.errors)throw new Error(j.errors[0].detail);status.textContent='تويتر شغال: @'+j.data.username}
+    if(name==='يوتيوب'){r=await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',{headers:{Authorization:'Bearer '+a.token}});j=await r.json();if(j.error)throw new Error(j.error.message);status.textContent='يوتيوب شغال: '+j.items[0].snippet.title}
+    if(name==='تيك توك'){status.textContent='تيك توك اتحفظ، النشر منه محتاج موافقة تيك توك على التطبيق'}
+  }catch(e){status.textContent=name+' مربوط بس الاتصال فشل: '+e.message}
+}
+async function publishAcc(name,text){
+  let a=accs()[name];
+  if(!a){status.textContent=name+' مش مربوط، دوس زرار ربطه الأول';return}
+  status.textContent='بينشر على '+name+'...';
+  try{
+    let r,j;
+    if(name==='فيسبوك'){
+      r=await fetch('https://graph.facebook.com/v21.0/'+a.pageId+'/feed',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({message:text,access_token:a.token})});
+      j=await r.json();if(j.error)throw new Error(j.error.message);
+      status.textContent='اتنشر على فيسبوك، رقمه '+j.id;
+    }
+    if(name==='تيليجرام'){
+      r=await fetch('https://api.telegram.org/bot'+a.token+'/sendMessage',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({chat_id:a.chatId,text:text})});
+      j=await r.json();if(!j.ok)throw new Error(j.description);
+      status.textContent='اتنشر على تيليجرام';
+    }
+    if(name==='تويتر'){
+      r=await fetch('https://api.x.com/2/tweets',{method:'POST',
+        headers:{Authorization:'Bearer '+a.token,'Content-Type':'application/json'},
+        body:JSON.stringify({text:text})});
+      j=await r.json();if(j.errors)throw new Error(j.errors[0].detail);
+      status.textContent='اتنشر على تويتر';
+    }
+    if(name==='انستجرام')status.textContent='انستجرام بينشر صور وفيديو بس، قولي انشر صورة على انستجرام';
+  }catch(e){status.textContent='النشر على '+name+' فشل: '+e.message}
+}
+actBtn('🔗 ربط فيسبوك',()=>connectAcc('فيسبوك',[['pageId','رقم الصفحة Page ID'],['token','مفتاح الصفحة Page Access Token']]));
+actBtn('🔗 ربط انستجرام',()=>connectAcc('انستجرام',[['igId','رقم حساب انستجرام IG ID'],['token','نفس مفتاح الصفحة']]));
+actBtn('🔗 ربط تيليجرام',()=>connectAcc('تيليجرام',[['token','مفتاح البوت من BotFather'],['chatId','رقم الشات أو القناة']]));
+actBtn('🔗 ربط GitHub',()=>connectAcc('GitHub',[['token','مفتاح GitHub']]));
+actBtn('🔗 ربط تويتر',()=>connectAcc('تويتر',[['token','مفتاح تويتر OAuth']]));
+actBtn('🔗 ربط يوتيوب',()=>connectAcc('يوتيوب',[['token','مفتاح يوتيوب OAuth']]));
+actBtn('🔗 ربط تيك توك',()=>connectAcc('تيك توك',[['token','مفتاح تيك توك']]));
+actBtn('📋 الحسابات المربوطة',function(){
+  let a=accs(),names=Object.keys(a);
+  status.textContent=names.length?'المربوط: '+names.join('، '):'لسه مفيش حساب مربوط';
+});
+const _doActionAcc=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionAcc(t);
+  let m=t.match(/انشر على\s+(فيسبوك|انستجرام|تيليجرام|تويتر)\s+(.+)/);
+  if(m){publishAcc(m[1],m[2]);return 1}
+  return _doActionAcc(t);
+};
+// ===== نهاية مدير الحسابات =====// ===== إصلاح حفظ المستودع والمفتاح =====
+githubCfg=async function(){
+  try{localStorage.setItem('jarvisTest','1')}catch(e){
+    status.textContent='المتصفح مانع الحفظ، افتح الصفحة من اللينك مش من ملف، واقفل وضع التصفح الخفي';
+    return null;
+  }
+  let repo=localStorage.getItem('jarvisRepoName');
+  if(!repo){
+    repo=prompt('اكتب اسم المستودع بصيغة اسمك/اسم-المستودع');
+    if(!repo)return null;
+    repo=repo.trim().replace('https://github.com/','').replace(/\/$/,'');
+    localStorage.setItem('jarvisRepoName',repo);
+  }
+  let token=localStorage.getItem('jarvisGhToken2');
+  if(!token){
+    token=prompt('الصق مفتاح GitHub هنا، هيتحفظ عندك بس');
+    if(!token)return null;
+    localStorage.setItem('jarvisGhToken2',token.trim());
+  }
+  return {repo:repo,token:token};
+};
+actBtn('🔑 نسيان المستودع والمفتاح',function(){
+  localStorage.removeItem('jarvisRepoName');
+  localStorage.removeItem('jarvisGhToken2');
+  status.textContent='اتمسحوا، دوس زرار GitHub واكتبهم من جديد';
+});
+// ===== نهاية إصلاح الحفظ =====</script></body></html>
