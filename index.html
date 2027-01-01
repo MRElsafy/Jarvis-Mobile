@@ -1513,4 +1513,70 @@ doAction=function(t){
   return _doActionUpload(t);
 };
 actBtn('🐙 رفع نفسه على جيت هاب',githubUpload);
-// ===== نهاية رفع نفسه على جيت هاب =====</script></body></html>
+// ===== نهاية رفع نفسه على جيت هاب =====// ===== حفظ اسم المستودع والمفتاح على خطوتين =====
+const _githubUpload=githubUpload;
+githubUpload=async function(){
+  let cfg=loadO('jarvisGithub')||{};
+  if(!cfg.repo){
+    let repo=prompt('اسم المستودع بصيغة: اسمك/المستودع');
+    if(!repo)return;
+    cfg.repo=repo.trim();
+    save('jarvisGithub',cfg);
+    status.textContent='اتحفظ اسم المستودع، انسخ المفتاح وارجع دوس رفع تاني';
+    return;
+  }
+  if(!cfg.token){
+    let clip='';
+    try{clip=await navigator.clipboard.readText()}catch(e){}
+    let token=prompt('الصق مفتاح جيت هاب هنا',clip.startsWith('github_pat_')?clip:'');
+    if(!token)return;
+    cfg.token=token.trim();
+    save('jarvisGithub',cfg);
+  }
+  return _githubUpload();
+};
+// ===== نهاية حفظ اسم المستودع والمفتاح =====// ===== أي إدخال يتحفظ وانت بتتنقل =====
+function askSaved(label,key){
+  return new Promise(resolve=>{
+    let box=document.createElement('div');
+    box.style.cssText='position:fixed;inset:0;background:#000c;z-index:9999;display:flex;align-items:center;justify-content:center';
+    box.innerHTML='<div style="background:#111;padding:20px;border-radius:14px;width:88%;max-width:420px">'
+      +'<div style="color:#fff;margin-bottom:10px">'+label+'</div>'
+      +'<input id="askIn" style="width:100%;padding:12px;border-radius:10px;border:0;direction:ltr">'
+      +'<div style="display:flex;gap:8px;margin-top:12px">'
+      +'<button id="askPaste" style="flex:1">📋 لصق</button>'
+      +'<button id="askOk" style="flex:1">✅ حفظ</button>'
+      +'<button id="askNo" style="flex:1">✖ إلغاء</button></div></div>';
+    document.body.appendChild(box);
+    let input=box.querySelector('#askIn');
+    input.value=localStorage.getItem('jarvisDraft-'+key)||'';
+    input.oninput=()=>localStorage.setItem('jarvisDraft-'+key,input.value);
+    box.querySelector('#askPaste').onclick=async()=>{
+      try{input.value=await navigator.clipboard.readText();input.oninput()}catch(e){
+        status.textContent='الصق بايدك في الخانة'}
+    };
+    box.querySelector('#askOk').onclick=()=>{
+      let v=input.value.trim();
+      localStorage.removeItem('jarvisDraft-'+key);
+      box.remove();resolve(v||null);
+    };
+    box.querySelector('#askNo').onclick=()=>{box.remove();resolve(null)};
+    input.focus();
+  });
+}
+// جيت هاب يستخدمها
+githubUpload=async function(){
+  let cfg=loadO('jarvisGithub')||{};
+  if(!cfg.repo){
+    let repo=await askSaved('اسم المستودع بصيغة: اسمك/المستودع','repo');
+    if(!repo)return;
+    cfg.repo=repo;save('jarvisGithub',cfg);
+  }
+  if(!cfg.token){
+    let token=await askSaved('الصق مفتاح جيت هاب، تقدر تطلع تنسخه وترجع','token');
+    if(!token)return;
+    cfg.token=token;save('jarvisGithub',cfg);
+  }
+  return _githubUpload();
+};
+// ===== نهاية أي إدخال يتحفظ =====</script></body></html>
