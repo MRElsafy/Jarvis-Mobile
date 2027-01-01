@@ -1,0 +1,866 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G</title><style>
+body{margin:0;height:100dvh;display:flex;flex-direction:column;align-items:center;background:#020b14;color:#bfeaff;font-family:sans-serif;overflow:hidden}
+#stats{width:94%;display:flex;justify-content:space-between;margin-top:10px;font-size:14px;color:#67e8f9;min-height:20px}
+#top{width:94%;display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+#orb{width:130px;height:130px;flex:none;border-radius:50%;border:3px solid #22d3ee;background:radial-gradient(circle,#164e63,#020b14 70%);box-shadow:0 0 40px #0891b2,inset 0 0 40px #0891b2;display:flex;align-items:center;justify-content:center;font-size:50px;color:#a5f3fc}
+.live{animation:p 1s infinite alternate}@keyframes p{from{box-shadow:0 0 30px #0891b2}to{box-shadow:0 0 90px #22d3ee}}
+#cam{width:150px;height:112px;flex:none;border-radius:16px;border:1px solid #22d3ee;object-fit:cover;background:#0c2a3a}
+#status{margin-top:8px;font-size:15px;text-align:center;padding:0 20px;line-height:1.6}
+#chat{flex:1;min-height:0;width:92%;overflow-y:auto;margin:6px 0}
+.msg{margin:8px 0;padding:10px 14px;border-radius:16px;line-height:1.7;max-width:85%}
+.me{background:#164e63;margin-right:auto}.jarvis{background:#0c2a3a;margin-left:auto;border:1px solid #155e75}
+#buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:12px;flex:none;width:96%}
+button{background:#0c2a3a;color:#a5f3fc;border:1px solid #22d3ee;border-radius:12px;padding:10px 12px;font-size:14px;display:none}
+</style></head><body>
+<div id="stats"><span id="clock"></span><span id="weather"></span><span id="battery"></span></div>
+<div id="top"><div id="orb">G</div><video id="cam" autoplay playsinline muted></video></div>
+<div id="status">بجهز السمع...</div>
+<div id="chat"></div>
+<div id="buttons"><button id="bOwner">سجل صوتي ووشي</button><button id="bUser">إضافة مستخدم</button><button class="opt" id="bDel">حذف مستخدم</button><button class="opt" id="bTasks">مهامي</button><button class="opt" id="bMem">ذاكرتي</button><button class="opt" id="bAst">مساعديني</button><button class="opt" id="bReset">إعادة تسجيل صاحب الجهاز</button></div>
+<script>
+const $=id=>document.getElementById(id),orb=$('orb'),status=$('status'),chat=$('chat'),cam=$('cam'),bO=$('bOwner'),bU=$('bUser');
+onerror=m=>status.textContent='في غلطة: '+m;
+let ws,micS,micC,playC,camS,playT=0,srcs=[],live=0,greeted=0,bub={me:null,jarvis:null},pos=null,speaker=null,vbuf=[],fm=null,fres=null,ftimer=null,fload=0,wakeOn=0,wakeS=null,wakeC=null,recog=null,claps=[];
+const PERM={tasks:'المهام',memory:'الذاكرة',learn:'التعلم',route:'الطريق والجو',assistants:'المساعدين',users:'المستخدمين'};
+const TP={save_memory:'memory',save_lesson:'memory',add_task:'tasks',done_task:'tasks',create_assistant:'assistants',add_user:'users',learn_online:'learn',route_to:'route'};
+const tick=()=>$('clock').textContent=new Date().toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});tick();setInterval(tick,1000);
+const load=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch(e){return[]}};
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+const loadO=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+function updBtn(){const o=loadO('jarvisOwner'),own=speaker&&speaker.owner;bO.style.display=(!o||own)?'block':'none';bU.style.display=own?'block':'none';document.querySelectorAll('.opt').forEach(b=>b.style.display=own?'block':'none')}
+updBtn();
+$('bTasks').onclick=()=>alert(load('jarvisTasks').map(t=>t.place?t.task+' في '+t.place:t.task).join('\n')||'مفيش مهام');
+$('bMem').onclick=()=>alert(load('jarvisMemory').join('\n')||'مفيش ذاكرة لسه');
+$('bAst').onclick=()=>alert(load('jarvisAssistants').map(a=>a.name+': '+a.job).join('\n')||'مفيش مساعدين لسه');
+$('bDel').onclick=()=>{if(!(speaker&&speaker.owner))return;let u=load('jarvisUsers2');if(!u.length)return alert('مفيش مستخدمين أصلاً');let ch=prompt('احذف مين؟ اكتب الرقم:\n'+u.map((x,i)=>(i+1)+' '+x.name).join('\n'));let i=parseInt(ch)-1;if(!u[i])return;if(!confirm('متأكد تحذف '+u[i].name+'؟'))return;let n=u[i].name;u.splice(i,1);save('jarvisUsers2',u);status.textContent='اتحذف '+n};
+$('bReset').onclick=()=>{if(!(speaker&&speaker.owner))return;if(!confirm('هتمسح تسجيل صاحب الجهاز وتسجل من جديد؟'))return;localStorage.removeItem('jarvisOwner');speaker=null;updBtn();status.textContent='اتمسح التسجيل، دوس سجل صوتي ووشي'};
+function addMsg(t,w){if(!t)return;if(!bub[w]){let d=document.createElement('div');d.className='msg '+w;chat.appendChild(d);bub[w]=d}bub[w].textContent+=t;chat.scrollTop=chat.scrollHeight}
+function b64(buf){let s='',b=new Uint8Array(buf);for(let i=0;i<b.length;i+=32768)s+=String.fromCharCode.apply(null,b.subarray(i,i+32768));return btoa(s)}
+function play(a){let s=atob(a),b=new Uint8Array(s.length);for(let i=0;i<s.length;i++)b[i]=s.charCodeAt(i);let p=new Int16Array(b.buffer),buf=playC.createBuffer(1,p.length,24000),ch=buf.getChannelData(0);for(let i=0;i<p.length;i++)ch[i]=p[i]/32768;let o=playC.createBufferSource();o.buffer=buf;o.connect(playC.destination);playT=Math.max(playT,playC.currentTime);o.start(playT);playT+=buf.duration;srcs.push(o)}
+function stopPlay(){srcs.forEach(s=>{try{s.stop()}catch(e){}});srcs=[];playT=0}
+function vFeat(x,r){let sum=0,cr=0;for(let i=0;i<x.length;i++){sum+=x[i]*x[i];if(i&&(x[i]>=0)!==(x[i-1]>=0))cr++}if(Math.sqrt(sum/x.length)<.02)return null;let bl=0,bc=0;for(let lag=Math.floor(r/300);lag<=r/70;lag++){let c=0;for(let i=0;i<x.length-lag;i+=2)c+=x[i]*x[i+lag];if(c>bc){bc=c;bl=lag}}return{pitch:bl?r/bl:0,zcr:cr/x.length}}
+async function recVoice(){status.textContent='اتكلم 4 ثواني بصوتك الطبيعي...';let st=await navigator.mediaDevices.getUserMedia({audio:1}),ctx=new AudioContext({sampleRate:16000}),so=ctx.createMediaStreamSource(st),pr=ctx.createScriptProcessor(4096,1,1),ps=[];pr.onaudioprocess=e=>{let f=vFeat(e.inputBuffer.getChannelData(0),16000);if(f&&f.pitch)ps.push(f)};so.connect(pr);pr.connect(ctx.destination);await new Promise(r=>setTimeout(r,4000));st.getTracks().forEach(t=>t.stop());ctx.close();if(ps.length<3){status.textContent='مسمعتش كفاية، جرب تاني';return null}let avg=k=>ps.reduce((s,p)=>s+p[k],0)/ps.length;return{pitch:avg('pitch'),zcr:avg('zcr')}}
+function loadFaceLib(){return new Promise(res=>{if(typeof FaceMesh!=='undefined')return res(1);if(fload)return res(0);fload=1;let s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js';s.onload=()=>res(1);s.onerror=()=>res(0);document.head.appendChild(s)})}
+async function initFM(){if(fm)return 1;if(!await loadFaceLib()||typeof FaceMesh==='undefined')return 0;try{fm=new FaceMesh({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/'+f});fm.setOptions({maxNumFaces:1,minDetectionConfidence:.5,minTrackingConfidence:.5});fm.onResults(r=>{if(!fres)return;let res=fres;fres=null;let lm=r.multiFaceLandmarks&&r.multiFaceLandmarks[0];res(lm?fPrint(lm):null)});return 1}catch(e){fm=null;return 0}}
+function fPrint(lm){let d=(a,b)=>Math.hypot(lm[a].x-lm[b].x,lm[a].y-lm[b].y),e=d(33,263);return[[33,263],[133,362],[61,291],[13,14],[1,152],[10,152],[234,454],[33,61],[263,291],[1,61],[1,291],[70,300],[105,334]].map(p=>d(p[0],p[1])/e)}
+async function capFace(){if(!await initFM())return null;status.textContent='بص للكاميرا ثانيتين...';let st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});cam.srcObject=st;await new Promise(r=>setTimeout(r,1500));let p=await new Promise(res=>{fres=res;fm.send({image:cam});setTimeout(()=>{if(fres){fres=null;res(null)}},4000)});st.getTracks().forEach(t=>t.stop());return p}
+function idFace(p){if(!p)return null;let people=[],o=loadO('jarvisOwner');if(o&&o.face)people.push({name:o.name,face:o.face,owner:1,permissions:Object.keys(PERM)});load('jarvisUsers2').forEach(u=>u.face&&people.push(u));let best=null,bs=1e9;people.forEach(x=>{let s=0;for(let i=0;i<p.length;i++)s+=Math.abs(p[i]-x.face[i]);s/=p.length;if(s<bs){bs=s;best=x}});return bs<.12?best:null}
+async function faceWatch(){if(!await initFM())return;try{camS=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});cam.srcObject=camS}catch(e){return}ftimer=setInterval(async()=>{if(!live||fres)return;let p=await new Promise(res=>{fres=res;fm.send({image:cam});setTimeout(()=>{if(fres){fres=null;res(null)}},3000)});let person=idFace(p);if(person&&(!speaker||speaker.name!==person.name))setSpeaker(person,'وشه')},3000)}
+function setSpeaker(person,how){speaker=person;updBtn();status.textContent='اتعرفت على '+person.name+' من '+how;if(ws&&ws.readyState==1&&greeted)ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:'تنبيه داخلي: اللي قدامك '+person.name+' صلاحياته '+person.permissions.map(p=>PERM[p]).join('، ')+'. ناديه باسمه، وصاحب الجهاز بس يا هندسة، وارفض اللي بره صلاحياته. متذكرش التنبيه.'}]}],turnComplete:false}}))}
+bO.onclick=async()=>{if(loadO('jarvisOwner')&&!(speaker&&speaker.owner))return;let p=await recVoice();if(!p)return;let f=await capFace();save('jarvisOwner',{name:'المهندس مصطفى',print:p,face:f});speaker=null;updBtn();status.textContent=f?'اتحفظ صوتك ووشك، الاختيارات اختفت لحد ما أتعرف عليك':'اتحفظ صوتك بس، معرفتش أقرا وشك'};
+bU.onclick=async()=>{if(!(speaker&&speaker.owner))return;let name=prompt('اسم المستخدم؟');if(!name)return;let list=Object.values(PERM).map((p,i)=>(i+1)+' '+p).join('\n'),ch=prompt('صلاحيات '+name+'؟ أرقام بفاصلة:\n'+list);if(!ch)return;let keys=Object.keys(PERM),perms=ch.split(',').map(n=>keys[parseInt(n)-1]).filter(Boolean);status.textContent='خلي '+name+' يتكلم';let p=await recVoice();if(!p)return;let f=await capFace(),u=load('jarvisUsers2');u.push({name,print:p,face:f,permissions:perms});save('jarvisUsers2',u);status.textContent='اتضاف '+name};function idVoice(f){let people=[],o=loadO('jarvisOwner');if(o)people.push({name:o.name,print:o.print,owner:1,permissions:Object.keys(PERM)});load('jarvisUsers2').forEach(u=>people.push(u));let best=null,bs=1e9;people.forEach(x=>{let s=Math.abs(Math.log(f.pitch/x.print.pitch))*3+Math.abs(f.zcr-x.print.zcr)*20;if(s<bs){bs=s;best=x}});return bs<.9?best:null}
+function checkVoice(x){vbuf.push(x);if(vbuf.length<8)return;let m=new Float32Array(vbuf.reduce((s,b)=>s+b.length,0)),o=0;vbuf.forEach(b=>{m.set(b,o);o+=b.length});vbuf=[];let f=vFeat(m,16000);if(!f||!f.pitch)return;let person=idVoice(f);if(person&&(!speaker||speaker.name!==person.name))setSpeaker(person,'صوته')}
+async function wakeListen(){if(wakeOn||live)return;wakeOn=1;try{wakeS=await navigator.mediaDevices.getUserMedia({audio:1});wakeC=new AudioContext();if(wakeC.state=='suspended')await wakeC.resume();let so=wakeC.createMediaStreamSource(wakeS),an=wakeC.createAnalyser();an.fftSize=512;so.connect(an);let buf=new Float32Array(an.fftSize),last=0;status.textContent='سامعك، سقف سقفتين أو قول جي';(function loop(){if(!wakeOn||live)return;an.getFloatTimeDomainData(buf);let mx=0;for(let i=0;i<buf.length;i++)mx=Math.max(mx,Math.abs(buf[i]));let now=Date.now();if(mx>.55&&now-last>180){last=now;claps.push(now);claps=claps.filter(t=>now-t<1000);status.textContent='سمعت سقفة '+claps.length;if(claps.length>=2){claps=[];wakeStop();start();return}}requestAnimationFrame(loop)})()}catch(e){wakeOn=0;status.textContent='المتصفح منع السمع لوحده، دوس أي حتة مرة'}
+let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(SR&&wakeOn){recog=new SR();recog.lang='ar-EG';recog.continuous=true;recog.interimResults=true;recog.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){let t=e.results[i][0].transcript.trim();if(!live&&(t=='جي'||t.endsWith(' جي')||t=='G'||t=='g')){wakeStop();start();return}}};recog.onend=()=>{if(wakeOn&&!live)try{recog.start()}catch(e){}};try{recog.start()}catch(e){}}}
+function wakeStop(){wakeOn=0;if(recog)try{recog.stop()}catch(e){}if(wakeS)wakeS.getTracks().forEach(t=>t.stop());if(wakeC)wakeC.close()}
+document.body.addEventListener('click',e=>{if(!live&&!wakeOn&&e.target.tagName!='BUTTON'&&e.target.id!='orb'&&e.target.id!='chatIn')wakeListen()});
+async function realInfo(){let info='الوقت '+new Date().toLocaleString('ar-EG')+'. ';try{let b=await navigator.getBattery(),pct=Math.round(b.level*100);$('battery').textContent='الشحن '+pct+'%';info+='الشحن '+pct+'% و'+(b.charging?'بيشحن':'مش بيشحن')+'. '}catch(e){info+='الشحن مش معروف. '}try{let p=await new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej,{timeout:5000}));pos=p.coords;let d=await(await fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.latitude+'&longitude='+pos.longitude+'&current=temperature_2m,relative_humidity_2m,wind_speed_10m')).json(),t=Math.round(d.current.temperature_2m);$('weather').textContent='الحرارة '+t+'°';info+='الحرارة '+t+' الرطوبة '+d.current.relative_humidity_2m+'% الهوا '+Math.round(d.current.wind_speed_10m)+'. '}catch(e){info+='الجو مش معروف. '}let mem=load('jarvisMemory'),les=load('jarvisLessons'),tsk=load('jarvisTasks'),ast=load('jarvisAssistants'),usr=load('jarvisUsers2');info+=(mem.length?'ذاكرتك: '+mem.join('، ')+'. ':'مفيش ذاكرة. ')+(les.length?'أخطاء ممنوع تكررها: '+les.join('، ')+'. ':'')+(tsk.length?'المهام: '+tsk.map(t=>t.place?t.task+' في '+t.place:t.task).join('، ')+'. ':'مفيش مهام. ')+(ast.length?'مساعدينك: '+ast.map(a=>a.name+' '+a.job).join('، ')+'. ':'')+(usr.length?'المستخدمين: '+usr.map(u=>u.name+' صلاحياته '+u.permissions.map(p=>PERM[p]).join(' و')).join('، ')+'. ':'')+'الصلاحيات: '+Object.values(PERM).join('، ')+'. ';return info}
+async function learn(topic){try{let d=await(await fetch('https://ar.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(topic))).json();if(d.extract){let m=load('jarvisMemory');m.push('اتعلمت عن '+topic+': '+d.extract.slice(0,300));save('jarvisMemory',m);return d.extract.slice(0,800)}}catch(e){}return 'ملقيتش معلومات كفاية عن '+topic}
+async function route(place){if(!pos)return 'الموقع مش متاح';try{let g=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(place))).json();if(!g.length)return 'ملقيتش '+place;let d=await(await fetch('https://router.project-osrm.org/route/v1/driving/'+pos.longitude+','+pos.latitude+';'+g[0].lon+','+g[0].lat+'?overview=false')).json(),r=d.routes[0];return 'المسافة ل'+place+' '+Math.round(r.distance/1000)+' كم والوقت '+Math.round(r.duration/60)+' دقيقة من غير زحام، معنديش زحام لحظي'}catch(e){return 'معرفتش أحسب الطريق'}}
+async function tool(call){let a=call.args||{},need=TP[call.name],result='تمام';if(loadO('jarvisOwner')&&need&&(!speaker||!speaker.permissions.includes(need)))result='مرفوض، معندوش صلاحية '+PERM[need];else if(call.name=='save_memory'){let m=load('jarvisMemory');m.push(a.fact);save('jarvisMemory',m);result='اتحفظت'}else if(call.name=='save_lesson'){let l=load('jarvisLessons');l.push(a.lesson);save('jarvisLessons',l);result='اتعلمت'}else if(call.name=='add_task'){let t=load('jarvisTasks');t.push({task:a.task,place:a.place||''});save('jarvisTasks',t);result='اتضافت مهمة'}else if(call.name=='done_task'){let t=load('jarvisTasks').filter(x=>!x.task.includes(a.task)&&!a.task.includes(x.task));save('jarvisTasks',t);result='اتشالت، فاضل '+(t.map(x=>x.task).join('، ')||'مفيش')}else if(call.name=='create_assistant'){let s=load('jarvisAssistants');s.push({name:a.name,job:a.job});save('jarvisAssistants',s);result='اتعمل مساعد '+a.name}else if(call.name=='add_user')result='دوس زرار إضافة مستخدم تحت وخليه يتكلم ويبص للكاميرا';else if(call.name=='learn_online')result=await learn(a.topic);else if(call.name=='route_to')result=await route(a.place);ws.send(JSON.stringify({toolResponse:{functionResponses:[{id:call.id,name:call.name,response:{result}}]}}))}
+const FN=(name,desc,props,req)=>({name,description:desc,parameters:{type:'object',properties:props,required:req}});
+const S={type:'string'};
+async function start(){wakeStop();try{let key=localStorage.getItem('geminiKey');if(!key){key=prompt('الزق مفتاح Gemini');if(!key)return;localStorage.setItem('geminiKey',key.trim())}status.textContent='بجهز وبوصل...';let info=await realInfo();greeted=0;speaker=null;updBtn();playC=new AudioContext({sampleRate:24000});ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+key);
+ws.onopen=async()=>{ws.send(JSON.stringify({setup:{model:'models/gemini-2.5-flash-native-audio-preview-12-2025',generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Charon'}}}},systemInstruction:{parts:[{text:'انت جارفيس واسمك المختصر G وتنادى جي، مساعد المهندس مصطفى صاحب الجهاز وله كل الصلاحيات. اتكلم عامية مصرية إسكندرانية زي الشارع، مش فصحى. كلام طبيعي رايح جاي، لو قاطعك اسكت واسمعه. ردود قصيرة إلا في النقاش. متقولش اسم المدينة، قول الحرارة والطريق. عندك عقل خاص، فكر واتناقش وقول رأيك وفرق بينه وبين المعلومة. ممنوع تألف معلومة أو رقم: لو متأكد قول، لو شاكك ولو في جزء قول عندي شك في كذا، لو معرفش قول معرفش واعرض تدور أونلاين. بتميز الصوت والوش، هيوصلك تنبيه داخلي بمين قدامك وصلاحياته، ناديه باسمه وصاحب الجهاز بس يا هندسة وارفض اللي بره صلاحياته. الاختيارات تحت مخفية لغير صاحب الجهاز، وفيها إضافة وحذف مستخدم. لو طلب يضيف مستخدم عد الصلاحيات كلها واسأله يديله أنهي وبعدين قوله يدوس زرار إضافة مستخدم، ولو طلب يحذف قوله يدوس حذف مستخدم. معلومات حقيقية: '+info+'جاوب عن الشحن والجو والمهام والذاكرة منها بس. افتكر=save_memory، غلط اتصحح=save_lesson، مهمة=add_task، خلصت=done_task، مساعد=create_assistant، مستخدم=add_user، اتعلم=learn_online وقول مصدرك، طريق=route_to.'}]},tools:[{functionDeclarations:[FN('save_memory','احفظ معلومة',{fact:S},['fact']),FN('save_lesson','احفظ غلطة',{lesson:S},['lesson']),FN('add_task','ضيف مهمة',{task:S,place:S},['task']),FN('done_task','شيل مهمة',{task:S},['task']),FN('create_assistant','اعمل مساعد',{name:S,job:S},['name','job']),FN('add_user','ضيف مستخدم',{name:S},['name']),FN('learn_online','اتعلم أونلاين',{topic:S},['topic']),FN('route_to','احسب الطريق',{place:S},['place'])]}],inputAudioTranscription:{},outputAudioTranscription:{}}}));
+micS=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:1,noiseSuppression:1}});micC=new AudioContext({sampleRate:16000});let so=micC.createMediaStreamSource(micS),pr=micC.createScriptProcessor(4096,1,1);
+pr.onaudioprocess=e=>{if(!ws||ws.readyState!=1)return;let inp=e.inputBuffer.getChannelData(0);checkVoice(new Float32Array(inp));let pcm=new Int16Array(inp.length);for(let i=0;i<inp.length;i++)pcm[i]=Math.max(-32768,Math.min(32767,inp[i]*32768));let au={};au['da'+'ta']=b64(pcm.buffer);au['mi'+'meTy'+'pe']='aud'+'io/p'+'cm;ra'+'te=16000';ws.send(JSON.stringify({realtimeInput:{audio:au}}))};
+so.connect(pr);pr.connect(micC.destination);live=1;orb.classList.add('live');status.textContent='سامعك وشايفك يا هندسة، اتكلم. دوس الدايرة عشان تقفل';faceWatch()};
+ws.onmessage=async e=>{let msg=JSON.parse(await e.data.text());if(msg.setupComplete&&!greeted){greeted=1;ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:'رحب بيا بجملة قصيرة وقولي الحرارة والشحن ومهامي لو في، من غير اسم المدينة'}]}],turnComplete:true}}))}if(msg.toolCall)msg.toolCall.functionCalls.forEach(tool);let c=msg.serverContent;if(!c)return;if(c.interrupted)stopPlay();if(c.inputTranscription){bub.jarvis=null;addMsg(c.inputTranscription.text,'me')}if(c.outputTranscription){bub.me=null;addMsg(c.outputTranscription.text,'jarvis')}(c.modelTurn&&c.modelTurn.parts||[]).forEach(p=>p.inlineData&&play(p.inlineData.data))};
+ws.onerror=()=>status.textContent='مشكلة اتصال، اتأكد من المفتاح والنت';ws.onclose=()=>{if(live)stop()}}catch(e){status.textContent='في غلطة: '+e.message}}
+function stop(){live=0;orb.classList.remove('live');stopPlay();clearInterval(ftimer);if(camS)camS.getTracks().forEach(t=>t.stop());if(micS)micS.getTracks().forEach(t=>t.stop());if(micC)micC.close();if(ws)ws.close();speaker=null;updBtn();status.textContent='قفلنا، سقف سقفتين أو قول جي';wakeListen()}
+orb.onclick=()=>live?stop():start();
+wakeListen();
+// ===== إضافات المرحلة الأولى =====
+let muted=0,uploadedFiles=[];
+const _play=play;
+play=function(a){if(!muted)_play(a)};
+const bar=document.createElement('div');
+bar.style.cssText='width:96%;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:8px;flex:none';
+bar.innerHTML='<button id="bMute" style="display:block">🔊 الصوت شغال</button><button id="bCopy" style="display:block">📋 نسخ رده</button><button id="bPaste" style="display:block">📥 لصق</button><button id="bUp" style="display:block">📎 ارفع ملف</button><input type="file" id="fileIn" style="display:none" accept="*/*"><div style="display:flex;gap:8px;width:100%"><input id="chatIn" placeholder="اكتب له هنا..." style="flex:1;background:#0c2a3a;color:#fff;border:1px solid #22d3ee;border-radius:12px;padding:12px;font-size:16px"><button id="bSend" style="display:block">➤ ابعت</button></div>';
+document.body.insertBefore(bar,document.getElementById('buttons'));
+const chatIn=document.getElementById('chatIn');
+function sendText(t){if(!t.trim())return;if(!ws||ws.readyState!=1){status.textContent='شغله الأول بدوسة على الدايرة وبعدين اكتب';return}bub.jarvis=null;addMsg(t,'me');bub.me=null;ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:t}]}],turnComplete:true}}))}
+document.getElementById('bSend').onclick=()=>{sendText(chatIn.value);chatIn.value=''};
+chatIn.onkeydown=e=>{if(e.key=='Enter'){sendText(chatIn.value);chatIn.value=''}};
+document.getElementById('bMute').onclick=e=>{muted=!muted;if(muted)stopPlay();e.target.textContent=muted?'🔇 ميوت':'🔊 الصوت شغال';status.textContent=muted?'كتمت صوته، هيرد كتابة بس':'رجعت صوته'};
+document.getElementById('bCopy').onclick=async()=>{let msgs=document.querySelectorAll('.msg.jarvis');let t=msgs.length?msgs[msgs.length-1].textContent:'';if(!t)return alert('لسه مردش بحاجة');await navigator.clipboard.writeText(t);status.textContent='اتنسخ رده، الصقه في أي حتة'};
+document.getElementById('bPaste').onclick=async()=>{try{chatIn.value=await navigator.clipboard.readText();chatIn.focus()}catch(e){status.textContent='المتصفح منع اللصق، الصق بايدك في الخانة'}};
+document.getElementById('bUp').onclick=()=>document.getElementById('fileIn').click();
+function fileB64(f){return new Promise(res=>{let r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.readAsDataURL(f)})}
+async function pdfText(f){if(typeof pdfjsLib=='undefined'){await new Promise((res,rej)=>{let s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)});pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}let doc=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise,out='';for(let i=1;i<=Math.min(doc.numPages,30);i++){let pg=await doc.getPage(i),tc=await pg.getTextContent();out+=tc.items.map(x=>x.str).join(' ')+'\n'}return out}
+document.getElementById('fileIn').onchange=async e=>{let f=e.target.files[0];if(!f)return;uploadedFiles.push(f);status.textContent='برفع '+f.name+'...';try{
+if(f.type=='application/pdf'||f.name.endsWith('.pdf')){let t=await pdfText(f);sendText('رفعت لك ملف PDF اسمه '+f.name+' وده محتواه:\n'+t.slice(0,20000)+'\nقولي قريته واسألني عايزني أعمل بيه إيه')}
+else if(f.type.startsWith('image/')){if(!ws||ws.readyState!=1){status.textContent='شغله الأول عشان يشوف الصورة';return}bub.jarvis=null;addMsg('📷 '+f.name,'me');bub.me=null;ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:'رفعت لك صورة اسمها '+f.name+'، شوفها وقولي شايف إيه، وخليك فاكرها عشان ممكن أطلب تستخدمها في التسويق أو كصورة شخصية'},{inlineData:{mimeType:f.type,data:await fileB64(f)}}]}],turnComplete:true}}))}
+else if(f.type.startsWith('audio/')||f.type.startsWith('video/')){if(f.size>15*1024*1024){status.textContent='الملف كبير، خليه أقل من 15 ميجا في المرحلة دي';return}if(!ws||ws.readyState!=1){status.textContent='شغله الأول عشان يسمعه';return}bub.jarvis=null;addMsg('🎬 '+f.name,'me');bub.me=null;ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:'رفعت لك ملف '+(f.type.startsWith('audio')?'صوتي':'فيديو')+' اسمه '+f.name+'، اسمعه وشوفه وقولي فهمت منه إيه، وخليه عندك عشان ممكن أطلب تعديل أو مونتاج عليه'},{inlineData:{mimeType:f.type,data:await fileB64(f)}}]}],turnComplete:true}}))}
+else{let t=await f.text();sendText('رفعت لك ملف اسمه '+f.name+' وده محتواه:\n'+t.slice(0,20000)+'\nقولي قريته واسألني عايزني أعمل بيه إيه')}
+status.textContent='وصل '+f.name}catch(err){status.textContent='معرفتش أقرا الملف: '+err.message}e.target.value=''};
+// ===== قراءة وورد وإكسل =====
+async function docxText(f){
+  if(typeof mammoth=='undefined')
+    await new Promise((res,rej)=>{let s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
+      s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  let r=await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()});
+  return r.value;
+}
+async function xlsxText(f){
+  if(typeof XLSX=='undefined')
+    await new Promise((res,rej)=>{let s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  let wb=XLSX.read(await f.arrayBuffer()),out='';
+  wb.SheetNames.forEach(n=>{out+='ورقة '+n+':\n'+XLSX.utils.sheet_to_csv(wb.Sheets[n])+'\n'});
+  return out;
+}
+const _oldFileChange=document.getElementById('fileIn').onchange;
+document.getElementById('fileIn').onchange=async e=>{
+  let f=e.target.files[0];if(!f)return;
+  let n=f.name.toLowerCase();
+  if(n.endsWith('.docx')||n.endsWith('.xlsx')||n.endsWith('.xls')){
+    uploadedFiles.push(f);
+    status.textContent='برفع '+f.name+'...';
+    try{
+      let t=n.endsWith('.docx')?await docxText(f):await xlsxText(f);
+      sendText('رفعت لك ملف اسمه '+f.name+' وده محتواه:\n'+t.slice(0,20000)+'\nقولي قريته واسألني عايزني أعمل بيه إيه');
+      status.textContent='وصل '+f.name;
+    }catch(err){status.textContent='معرفتش أقرا الملف: '+err.message}
+    e.target.value='';
+  }else _oldFileChange(e);
+};
+// ===== نهاية قراءة وورد وإكسل =====// ===== العقل والذاكرة الكبيرة =====
+let idb=null,memBuf={me:'',jarvis:''},memTimer=null,ctxSent=0;
+function openIDB(){return new Promise(res=>{
+  let r=indexedDB.open('jarvisBrain',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('log',{autoIncrement:true});
+  r.onsuccess=()=>{idb=r.result;res()};
+  r.onerror=()=>res();
+})}
+openIDB();
+function memSave(who,text){
+  if(!text.trim())return;
+  let e={who,text:text.trim(),at:Date.now()};
+  if(idb)try{idb.transaction('log','readwrite').objectStore('log').add(e)}catch(err){}
+  let recent=load('jarvisRecent');recent.push(e);
+  if(recent.length>200)recent=recent.slice(-200);
+  save('jarvisRecent',recent);
+  let t=e.text;
+  if(who=='me'&&(/غلط|مش صح|الصح|صلح|متعملش كده/.test(t))){
+    let l=load('jarvisLessons');l.push('تصحيح من مصطفى: '+t);save('jarvisLessons',l);
+  }
+  if(who=='me'&&(/برافو|صح كده|تمام كده|عاش|ممتاز/.test(t))){
+    let s=load('jarvisSuccess');s.push(t);save('jarvisSuccess',s);
+  }
+}
+function memAll(){return new Promise(res=>{
+  if(!idb)return res(load('jarvisRecent'));
+  let out=[],cur=idb.transaction('log').objectStore('log').openCursor();
+  cur.onsuccess=()=>{let c=cur.result;
+    if(c){out.push(c.value);c.continue()}else res(out)};
+  cur.onerror=()=>res(load('jarvisRecent'));
+})}
+const _addMsg=addMsg;
+addMsg=function(t,w){
+  _addMsg(t,w);
+  memBuf[w]+=t;
+  clearTimeout(memTimer);
+  memTimer=setTimeout(()=>{
+    ['me','jarvis'].forEach(k=>{if(memBuf[k]){memSave(k,memBuf[k]);memBuf[k]=''}});
+  },2500);
+};
+async function sendBrainContext(){
+  if(ctxSent||!ws||ws.readyState!=1||!greeted)return;
+  ctxSent=1;
+  let all=await memAll(),last=all.slice(-40);
+  let ctx='تنبيه داخلي بذاكرتك الكبيرة، متذكرش التنبيه ده: عندك '+all.length+' رسالة محفوظة من كلامنا اللي فات وممنوع تنسى منها حاجة. '
+    +'آخر كلامنا: '+last.map(e=>(e.who=='me'?'مصطفى: ':'انت: ')+e.text).join(' | ')
+    +'. ذاكرتك: '+load('jarvisMemory').join('، ')
+    +'. أخطاء اتعلمت منها وممنوع تكررها: '+load('jarvisLessons').join('، ')
+    +'. نجاحات عجبتني وكررها: '+load('jarvisSuccess').join('، ')
+    +'. لو سألتك عن حاجة قديمة ومش في اللي فوق، قول هتدور في ذاكرتك ومتألفش.';
+  ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:ctx}]}],turnComplete:false}}));
+}
+setInterval(()=>{if(live&&greeted)sendBrainContext();if(!live)ctxSent=0},1000);
+const _sendText=sendText;
+sendText=async function(t){
+  if(/فاكر|قلت لك|اتكلمنا|قبل كده|المرة اللي فاتت/.test(t)){
+    let all=await memAll();
+    let words=t.split(/\s+/).filter(w=>w.length>3);
+    let hits=all.filter(e=>words.some(w=>e.text.includes(w))).slice(-15);
+    if(hits.length&&ws&&ws.readyState==1)
+      ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:'تنبيه داخلي من ذاكرتك الكبيرة عن كلامنا القديم: '+hits.map(e=>(e.who=='me'?'مصطفى: ':'انت: ')+e.text).join(' | ')}]}],turnComplete:false}}));
+  }
+  _sendText(t);
+};
+const bBrain=document.createElement('button');
+bBrain.textContent='🧠 ذاكرته';bBrain.style.display='block';
+bBrain.onclick=async()=>{
+  let all=await memAll();
+  alert('محفوظ عنده '+all.length+' رسالة من كلامكم\n'
+    +'ذاكرة: '+load('jarvisMemory').length+' معلومة\n'
+    +'دروس من الأخطاء: '+load('jarvisLessons').length+'\n'
+    +'نجاحات: '+load('jarvisSuccess').length);
+};
+const bBackup=document.createElement('button');
+bBackup.textContent='💾 نسخة ذاكرة';bBackup.style.display='block';
+bBackup.onclick=async()=>{
+  let data={log:await memAll(),memory:load('jarvisMemory'),
+    lessons:load('jarvisLessons'),success:load('jarvisSuccess'),
+    tasks:load('jarvisTasks'),assistants:load('jarvisAssistants')};
+  let a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download='jarvis-memory.json';a.click();
+  status.textContent='نزلت نسخة من ذاكرته كلها عندك';
+};
+bar.appendChild(bBrain);bar.appendChild(bBackup);
+// ===== نهاية العقل والذاكرة الكبيرة =====// ===== بوابة الصوت والتركيز =====
+let focusMode=1,addressedUntil=0,lastOwnerAt=0,gateRecog=null;
+const _idVoice=idVoice;
+idVoice=function(f){
+  let p=_idVoice(f);
+  if(p&&p.owner)lastOwnerAt=Date.now();
+  return p;
+};
+const _play2=play;
+play=function(a){addressedUntil=Date.now()+25000;_play2(a)};
+function allowAudio(){
+  if(!focusMode)return 1;
+  let ownerVoice=Date.now()-lastOwnerAt<6000;
+  return ownerVoice&&Date.now()<addressedUntil;
+}
+setInterval(()=>{
+  if(ws&&ws.readyState==1&&!ws._gated){
+    ws._gated=1;
+    const _send=ws.send.bind(ws);
+    ws.send=function(data){
+      try{
+        let m=JSON.parse(data);
+        if(m.realtimeInput&&m.realtimeInput.audio&&!allowAudio())return;
+      }catch(e){}
+      _send(data);
+    };
+  }
+},500);
+function gateListen(){
+  let SR2=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR2||gateRecog)return;
+  gateRecog=new SR2();
+  gateRecog.lang='ar-EG';gateRecog.continuous=true;gateRecog.interimResults=true;
+  gateRecog.onresult=e=>{
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      let t=e.results[i][0].transcript.trim();
+      if(/ركز معايا|متتكلمش مع حد|ما تتكلمش مع حد|اسمعني انا بس/.test(t)){
+        focusMode=1;addressedUntil=Date.now()+25000;
+        status.textContent='🎯 مركز معاك انت بس، ناديني جي لو سكت شوية';
+        updFocusBtn();
+      }
+      if(/اسمع الكل|اتكلم عادي|الغي التركيز/.test(t)){
+        focusMode=0;status.textContent='بسمع الكل دلوقتي';updFocusBtn();
+      }
+      if(/(^|\s)(جي|جارفيس|يا جي)(\s|$)/.test(t))
+        addressedUntil=Date.now()+25000;
+    }
+  };
+  gateRecog.onend=()=>{if(live)try{gateRecog.start()}catch(e){}};
+  try{gateRecog.start()}catch(e){}
+}
+setInterval(()=>{if(live)gateListen()},2000);
+const bFocus=document.createElement('button');
+bFocus.style.display='block';
+function updFocusBtn(){bFocus.textContent=focusMode?'🎯 مركز معاك':'👥 بيسمع الكل'}
+bFocus.onclick=()=>{
+  focusMode=!focusMode;
+  if(focusMode)addressedUntil=Date.now()+25000;
+  status.textContent=focusMode?'🎯 مركز معاك انت بس':'👥 بيسمع الكل';
+  updFocusBtn();
+};
+updFocusBtn();bar.appendChild(bFocus);
+// ===== نهاية بوابة الصوت والتركيز =====// ===== التنزيل من الإنترنت =====
+async function saveBlob(blob,name){
+  if(window.showSaveFilePicker){
+    try{
+      let h=await showSaveFilePicker({suggestedName:name});
+      let w=await h.createWritable();
+      await w.write(blob);await w.close();
+      status.textContent='اتحفظ '+name+' في المكان اللي اخترته';
+      return;
+    }catch(e){if(e.name=='AbortError'){status.textContent='لغيت الحفظ';return}}
+  }
+  let a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  status.textContent='نزل '+name+' في فولدر التنزيلات';
+}
+async function downloadUrl(url,name){
+  status.textContent='بنزل من النت...';
+  try{
+    let r=await fetch(url);
+    if(!r.ok)throw new Error('الموقع رد بـ '+r.status);
+    let blob=await r.blob();
+    if(!name){
+      name=decodeURIComponent(url.split('/').pop().split('?')[0])||'jarvis-file';
+      if(!name.includes('.')){
+        let ext=(blob.type.split('/')[1]||'bin').split(';')[0];
+        name+='.'+ext;
+      }
+    }
+    await saveBlob(blob,name);
+    sendText('نزلت لك ملف اسمه '+name+' وحفظته، قولي تمام بجملة قصيرة');
+  }catch(e){
+    status.textContent='الموقع ده منع التنزيل المباشر، هفتحهولك تنزله بايدك';
+    window.open(url,'_blank');
+  }
+}
+async function findAndDownload(q){
+  status.textContent='بدور على '+q+'...';
+  try{
+    let api='https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*'
+      +'&generator=search&gsrsearch='+encodeURIComponent(q)+' filetype:bitmap'
+      +'&gsrlimit=1&prop=imageinfo&iiprop=url';
+    let d=await(await fetch(api)).json();
+    let pages=d.query&&d.query.pages?Object.values(d.query.pages):[];
+    let url=pages.length&&pages[0].imageinfo?pages[0].imageinfo[0].url:null;
+    if(url)return downloadUrl(url);
+  }catch(e){}
+  status.textContent='ملقيتش تنزيل مباشر، هفتح لك البحث تختار بنفسك';
+  window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank');
+}
+function downloadCommand(t){
+  if(!/نزل|حمل|داونلود|download/i.test(t))return 0;
+  let url=(t.match(/https?:\/\/\S+/)||[])[0];
+  if(url){downloadUrl(url);return 1}
+  let q=t.replace(/.*(نزل|حمل|داونلود|download)/i,'')
+    .replace(/^(لي|لنا|من النت|من الانترنت|صورة|صور)\s*/g,'').trim();
+  if(q.length>2){findAndDownload(q);return 1}
+  return 0;
+}
+const _sendText2=sendText;
+sendText=function(t){if(downloadCommand(t))return;_sendText2(t)};
+let dlBuf='',dlTimer=null;
+const _addMsg2=addMsg;
+addMsg=function(t,w){
+  _addMsg2(t,w);
+  if(w=='me'){
+    dlBuf+=t;clearTimeout(dlTimer);
+    dlTimer=setTimeout(()=>{downloadCommand(dlBuf);dlBuf=''},2000);
+  }
+};
+const bDl=document.createElement('button');
+bDl.textContent='⬇ تنزيل';bDl.style.display='block';
+bDl.onclick=()=>{
+  let q=prompt('حط لينك الملف، أو اكتب اللي عايز تنزله');
+  if(!q)return;
+  if(/^https?:\/\//.test(q.trim()))downloadUrl(q.trim());
+  else findAndDownload(q.trim());
+};
+bar.appendChild(bDl);
+// ===== نهاية التنزيل من الإنترنت =====// ===== تصغير الأزرار =====
+bar.id='addBar';
+let st=document.createElement('style');
+st.textContent=
+ '#addBar{gap:6px!important;margin-bottom:6px!important}'
+ +'#addBar button,#buttons button{padding:7px 9px!important;font-size:13px!important;border-radius:10px!important}'
+ +'#buttons{gap:6px!important;margin-bottom:8px!important}'
+ +'#chat{min-height:110px}'
+ +'#orb{width:105px;height:105px;font-size:40px}'
+ +'#cam{width:125px;height:94px}';
+document.head.appendChild(st);
+const bTools=document.createElement('button');
+bTools.textContent='🧰 الأدوات';bTools.style.display='block';
+let toolsOn=1;
+bTools.onclick=()=>{
+  toolsOn=!toolsOn;
+  bar.style.display=toolsOn?'flex':'none';
+  document.getElementById('buttons').style.display=toolsOn?'flex':'none';
+  bTools.textContent=toolsOn?'🧰 اخفي الأدوات':'🧰 الأدوات';
+};
+bTools.style.cssText='display:block;margin:0 auto 8px;background:#0c2a3a;color:#a5f3fc;border:1px solid #22d3ee;border-radius:10px;padding:7px 12px;font-size:13px';
+document.body.insertBefore(bTools,bar);
+// ===== نهاية تصغير الأزرار =====// ===== درج الأزرار الجانبي =====
+if(typeof bTools!=='undefined')bTools.style.display='none';
+let drawer=document.createElement('div');
+drawer.id='drawer';
+drawer.style.cssText='position:fixed;top:64px;right:8px;width:185px;max-height:72dvh;overflow-y:auto;background:rgba(6,32,46,.97);border:1px solid #22d3ee;border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px;z-index:50;transform:translateX(115%);transition:transform .25s';
+document.body.appendChild(drawer);
+let bMenu=document.createElement('button');
+bMenu.textContent='☰';
+bMenu.style.cssText='position:fixed;top:10px;right:10px;z-index:51;display:block;width:46px;height:46px;border-radius:50%;background:#0c2a3a;color:#a5f3fc;border:1px solid #22d3ee;font-size:20px';
+document.body.appendChild(bMenu);
+let drawerOpen=0;
+function setDrawer(o){
+  drawerOpen=o;
+  drawer.style.transform=o?'translateX(0)':'translateX(115%)';
+  bMenu.textContent=o?'✕':'☰';
+}
+bMenu.onclick=()=>setDrawer(!drawerOpen);
+const keepIds=['bMute','bCopy','bPaste','bUp','bSend'];
+[...bar.querySelectorAll('button')].forEach(b=>{
+  if(!keepIds.includes(b.id))drawer.appendChild(b);
+});
+[...document.getElementById('buttons').querySelectorAll('button')].forEach(b=>{
+  drawer.appendChild(b);
+});
+document.getElementById('buttons').style.display='none';
+[...drawer.querySelectorAll('button')].forEach(b=>{
+  b.style.cssText+=';display:block;width:100%;text-align:right';
+  b.addEventListener('click',()=>setDrawer(0));
+});
+bar.style.flexDirection='column';
+let chatRow=chatIn.parentElement;
+chatRow.style.order='1';chatRow.style.width='100%';
+let keepRow=document.createElement('div');
+keepRow.style.cssText='display:flex;gap:8px;justify-content:center;order:2;flex-wrap:wrap';
+['bMute','bCopy','bPaste','bUp'].forEach(id=>{
+  let b=document.getElementById(id);
+  if(b)keepRow.appendChild(b);
+});
+bar.appendChild(keepRow);
+// ===== نهاية درج الأزرار الجانبي =====// ===== النكت والألغاز والشطرنج والدومينو =====
+function gameBtn(txt,fn){
+  let b=document.createElement('button');
+  b.textContent=txt;b.style.display='block';b.onclick=fn;
+  (typeof drawer!=='undefined'?drawer:bar).appendChild(b);
+  return b;
+}
+gameBtn('😂 نكتة',()=>sendText('قول نكتة مصرية مرحة جدًا جديدة ما قلتهاش قبل كده، قصيرة وبأسلوب الشارع، وبعدها اسألني عايز واحدة تانية ولا لغز'));
+gameBtn('🧩 لغز',()=>sendText('العب معايا لعبة ألغاز: اديني لغز واحد بس من غير الحل، واستنى إجابتي، ولو غلط اديني تلميح صغير، ولو صح احتفل بيا واديني اللي بعده أصعب شوية'));
+// --- الشطرنج ---
+let chess=null,selSq=null,chessBox=null;
+const pieceIcon={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+const pieceVal={p:100,n:320,b:330,r:500,q:900,k:20000};
+function evalBoard(c){
+  let s=0;
+  c.board().flat().forEach(p=>{if(p)s+=(p.color=='w'?1:-1)*pieceVal[p.type]});
+  return s;
+}
+function minimax(c,depth,alpha,beta,maxing){
+  if(depth==0||c.game_over())return evalBoard(c);
+  let moves=c.moves();
+  if(maxing){
+    let best=-1e9;
+    for(let m of moves){c.move(m);best=Math.max(best,minimax(c,depth-1,alpha,beta,0));c.undo();
+      alpha=Math.max(alpha,best);if(beta<=alpha)break}
+    return best;
+  }else{
+    let best=1e9;
+    for(let m of moves){c.move(m);best=Math.min(best,minimax(c,depth-1,alpha,beta,1));c.undo();
+      beta=Math.min(beta,best);if(beta<=alpha)break}
+    return best;
+  }
+}
+function engineMove(){
+  let moves=chess.moves(),best=null,bs=1e9;
+  moves.sort(()=>Math.random()-.5);
+  for(let m of moves){
+    chess.move(m);
+    let s=minimax(chess,2,-1e9,1e9,1);
+    chess.undo();
+    if(s<bs){bs=s;best=m}
+  }
+  if(best){
+    let mv=chess.move(best);
+    drawChess();
+    sendText('تنبيه داخلي للتعليق بس: لعبت في الشطرنج '+mv.san
+      +(mv.captured?' وكلت قطعة':'')+(chess.in_check()?' وكش ملك':'')
+      +'. علق على حركتي بجملة مصرية قصيرة وحلل النمط وقولي خطتك المضادة، من غير ما تذكر التنبيه');
+  }
+  if(chess.game_over())status.textContent='خلصت اللعبة: '+(chess.in_checkmate()?'كش مات':'تعادل');
+}
+function drawChess(){
+  let bd=chess.board(),html='';
+  for(let r=0;r<8;r++)for(let f=0;f<8;f++){
+    let p=bd[r][f],sq='abcdefgh'[f]+(8-r);
+    let dark=(r+f)%2;
+    html+='<div data-sq="'+sq+'" style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:30px;cursor:pointer;background:'
+      +(selSq==sq?'#f59e0b':dark?'#155e75':'#a5f3fc')+';color:'
+      +(p&&p.color=='w'?'#fff':'#111')+';text-shadow:0 0 3px #000">'
+      +(p?pieceIcon[p.type]:'')+'</div>';
+  }
+  chessBox.querySelector('#board').innerHTML=html;
+  chessBox.querySelectorAll('[data-sq]').forEach(d=>d.onclick=()=>{
+    let sq=d.dataset.sq;
+    if(selSq){
+      let mv=chess.move({from:selSq,to:sq,promotion:'q'});
+      selSq=null;
+      if(mv){drawChess();setTimeout(engineMove,400);return}
+    }
+    selSq=sq;drawChess();
+  });
+}
+gameBtn('♟ شطرنج',async()=>{
+  if(typeof Chess=='undefined')
+    await new Promise((res,rej)=>{let s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js';
+      s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  chess=new Chess();selSq=null;
+  if(chessBox)chessBox.remove();
+  chessBox=document.createElement('div');
+  chessBox.style.cssText='position:fixed;inset:0;background:rgba(2,11,20,.96);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px';
+  chessBox.innerHTML='<div style="color:#a5f3fc;font-size:18px">انت الأبيض، دوس على القطعة وبعدين على المربع</div>'
+    +'<div id="board" style="width:min(94vw,420px);display:grid;grid-template-columns:repeat(8,1fr);border:2px solid #22d3ee;border-radius:10px;overflow:hidden"></div>'
+    +'<button id="chessClose" style="display:block">اقفل الشطرنج</button>';
+  document.body.appendChild(chessBox);
+  chessBox.querySelector('#chessClose').onclick=()=>chessBox.remove();
+  drawChess();
+  sendText('بدأنا لعبة شطرنج، أنا الأبيض وانت الأسود، العب باحتراف وحلل كل حركة وابتكر أسلوب مضاد، وعلق بصوتك على اللعب');
+});
+// --- الدومينو ---
+let dom={me:[],jarvis:[],pile:[],ends:null,box:null};
+function domTile(t){return '['+t[0]+'|'+t[1]+']'}
+function drawDom(){
+  dom.box.querySelector('#domInfo').textContent=dom.ends
+    ?'الطرفين: '+dom.ends[0]+' و '+dom.ends[1]+' | معاه '+dom.jarvis.length+' قطعة'
+    :'دوس على قطعة تبدأ بيها';
+  dom.box.querySelector('#domMe').innerHTML=dom.me.map((t,i)=>
+    '<button data-i="'+i+'" style="display:block;font-size:17px">'+domTile(t)+'</button>').join('');
+  dom.box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>playDom(+b.dataset.i));
+}
+function domEnd(){
+  if(!dom.me.length)return status.textContent='كسبت الدومينو يا هندسة 🎉';
+  if(!dom.jarvis.length)return status.textContent='هو كسب الدومينو المرة دي';
+  let canMe=dom.me.some(t=>t.includes(dom.ends[0])||t.includes(dom.ends[1]));
+  let canJ=dom.jarvis.some(t=>t.includes(dom.ends[0])||t.includes(dom.ends[1]));
+  if(!canMe&&!canJ&&!dom.pile.length){
+    let s=a=>a.flat().reduce((x,y)=>x+y,0);
+    status.textContent='قفلت اللعبة، نقطك '+s(dom.me)+' ونقطه '+s(dom.jarvis);
+  }
+}
+function jarvisDom(){
+  let opts=dom.jarvis.map((t,i)=>({t,i}))
+    .filter(x=>x.t.includes(dom.ends[0])||x.t.includes(dom.ends[1]))
+    .sort((a,b)=>(b.t[0]+b.t[1])-(a.t[0]+a.t[1]));
+  if(!opts.length){
+    if(dom.pile.length){dom.jarvis.push(dom.pile.pop());drawDom();return setTimeout(jarvisDom,600)}
+    status.textContent='هو معندوش لعب، دورك';drawDom();domEnd();return;
+  }
+  let pick=opts[0];
+  dom.jarvis.splice(pick.i,1);
+  let side=pick.t.includes(dom.ends[0])?0:1;
+  dom.ends[side]=pick.t[0]==dom.ends[side]?pick.t[1]:pick.t[0];
+  drawDom();domEnd();
+  sendText('تنبيه داخلي للتعليق بس: لعبت دومينو '+domTile(pick.t)
+    +' وبقى الطرفين '+dom.ends[0]+' و '+dom.ends[1]
+    +'. علق بجملة مصرية قصيرة وحلل النمط، من غير ما تذكر التنبيه');
+}
+function playDom(i){
+  let t=dom.me[i];
+  if(!dom.ends){dom.ends=[t[0],t[1]];dom.me.splice(i,1);drawDom();return setTimeout(jarvisDom,600)}
+  let canL=t.includes(dom.ends[0]),canR=t.includes(dom.ends[1]);
+  if(!canL&&!canR){
+    if(dom.pile.length){dom.me.push(dom.pile.pop());drawDom();status.textContent='سحبت قطعة من الأرض'}
+    else status.textContent='معندكش لعب، استنى دوره';
+    return;
+  }
+  let side=canL&&canR?(confirm('تلعب على الطرف الشمال '+dom.ends[0]+'؟ إلغاء يعني اليمين '+dom.ends[1])?0:1):(canL?0:1);
+  dom.me.splice(i,1);
+  dom.ends[side]=t[0]==dom.ends[side]?t[1]:t[0];
+  drawDom();domEnd();
+  if(dom.me.length)setTimeout(jarvisDom,700);
+}
+gameBtn('🁢 دومينو',()=>{
+  let all=[];
+  for(let a=0;a<=6;a++)for(let b=a;b<=6;b++)all.push([a,b]);
+  all.sort(()=>Math.random()-.5);
+  dom.me=all.slice(0,7);dom.jarvis=all.slice(7,14);dom.pile=all.slice(14);dom.ends=null;
+  if(dom.box)dom.box.remove();
+  dom.box=document.createElement('div');
+  dom.box.style.cssText='position:fixed;inset:0;background:rgba(2,11,20,.96);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px';
+  dom.box.innerHTML='<div id="domInfo" style="color:#a5f3fc;font-size:18px;text-align:center"></div>'
+    +'<div id="domMe" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center"></div>'
+    +'<button id="domClose" style="display:block">اقفل الدومينو</button>';
+  document.body.appendChild(dom.box);
+  dom.box.querySelector('#domClose').onclick=()=>dom.box.remove();
+  drawDom();
+  sendText('بدأنا لعبة دومينو، العب باحتراف وحلل الحركات والأنماط وابتكر أسلوب مضاد، وعلق بصوتك على اللعب');
+});
+// ===== نهاية النكت والألغاز والشطرنج والدومينو =====// ===== إصلاح السمع =====
+focusMode=0;
+addressedUntil=Date.now()+86400000;
+updFocusBtn();
+setInterval(()=>{
+  if(micC&&micC.state=='suspended')micC.resume();
+  if(playC&&playC.state=='suspended')playC.resume();
+},1000);
+// ===== نهاية إصلاح السمع =====// ===== قراءة PDF وWord وExcel =====
+function loadLib(src){return new Promise((res,rej)=>{
+  let s=document.createElement('script');s.src=src;
+  s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+async function sendLong(name,text){
+  text=text.trim();
+  if(!text){status.textContent='الملف فاضي أو معرفتش أقراه';return}
+  let parts=Math.ceil(text.length/10000);
+  for(let i=0;i<parts;i++)
+    sendText('ده محتوى ملف '+name+(parts>1?' جزء '+(i+1)+' من '+parts:'')
+      +':\n'+text.slice(i*10000,(i+1)*10000)
+      +(i==parts-1?'\nخلص الملف، لخصهولي وقولي أهم اللي فيه':''));
+}
+async function readAnyFile(f){
+  status.textContent='بفك ملف '+f.name+'...';
+  let ext=f.name.split('.').pop().toLowerCase();
+  try{
+    if(f.type.startsWith('image/')){
+      let r=new FileReader();
+      r.onload=()=>{ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[
+        {text:'بص على الصورة دي وقولي شايف إيه بالتفصيل'},
+        {inlineData:{mimeType:f.type,data:r.result.split(',')[1]}}]}],turnComplete:true}}))};
+      r.readAsDataURL(f);return;
+    }
+    if(ext=='pdf'){
+      if(typeof pdfjsLib=='undefined'){
+        await loadLib('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+        pdfjsLib.GlobalWorkerOptions.workerSrc=
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+      let pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+      let text='';
+      for(let i=1;i<=pdf.numPages;i++){
+        let page=await pdf.getPage(i);
+        let tc=await page.getTextContent();
+        text+='\n--- صفحة '+i+' ---\n'+tc.items.map(x=>x.str).join(' ');
+      }
+      if(text.replace(/--- صفحة \d+ ---/g,'').trim().length>50)
+        return sendLong(f.name,text);
+      status.textContent='الـ PDF ده صور، هبعتهاله يشوفه';
+      let parts=[{text:'ده ملف PDF متصور اسمه '+f.name+'، اقرا صفحاته وقولي اللي فيه'}];
+      for(let i=1;i<=Math.min(pdf.numPages,4);i++){
+        let page=await pdf.getPage(i);
+        let vp=page.getViewport({scale:1.5});
+        let cv=document.createElement('canvas');
+        cv.width=vp.width;cv.height=vp.height;
+        await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+        parts.push({inlineData:{mimeType:'image/jpeg',
+          data:cv.toDataURL('image/jpeg',.8).split(',')[1]}});
+      }
+      ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts}],turnComplete:true}}));
+      return;
+    }
+    if(ext=='docx'){
+      if(typeof mammoth=='undefined')
+        await loadLib('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');
+      let r=await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()});
+      return sendLong(f.name,r.value);
+    }
+    if(ext=='xlsx'||ext=='xls'){
+      if(typeof XLSX=='undefined')
+        await loadLib('https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js');
+      let wb=XLSX.read(await f.arrayBuffer());
+      let text=wb.SheetNames.map(n=>'--- شيت '+n+' ---\n'
+        +XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\n');
+      return sendLong(f.name,text);
+    }
+    sendLong(f.name,await f.text());
+  }catch(e){status.textContent='معرفتش أقرا '+f.name+': '+e.message}
+}
+let bRead=document.createElement('button');
+bRead.textContent='📂 اقرا ملف';bRead.style.display='block';
+bRead.onclick=()=>{
+  if(!ws||ws.readyState!=1){status.textContent='شغلني الأول';return}
+  let i=document.createElement('input');i.type='file';
+  i.accept='.pdf,.docx,.xlsx,.xls,.txt,.csv,image/*';
+  i.onchange=()=>i.files[0]&&readAnyFile(i.files[0]);
+  i.click();
+};
+(typeof drawer!=='undefined'?drawer:document.body).appendChild(bRead);
+// ===== نهاية قراءة PDF وWord وExcel =====// ===== تنفيذ مهام التليفون =====
+function contacts(){try{return JSON.parse(localStorage.getItem('jarvisContacts'))||{}}catch(e){return{}}}
+function findContact(name){
+  let c=contacts();
+  for(let k in c)if(name.includes(k)||k.includes(name))return{name:k,phone:c[k]};
+  let num=name.match(/[\d+]{8,}/);
+  return num?{name:num[0],phone:num[0]}:null;
+}
+function openLink(url){let a=document.createElement('a');a.href=url;a.target='_blank';a.click()}
+function doAction(t){
+  let m;
+  if(m=t.match(/(?:اتصل|كلم|رن على)\s+(.+)/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='معرفش رقم '+m[1]+'، احفظه من زرار جهة اتصال في الدرج';return 1}
+    status.textContent='بتصل بـ '+c.name;
+    openLink('tel:'+c.phone);return 1;
+  }
+  if(m=t.match(/واتساب\s+(?:ل|لـ)?(.+?)(?:\s+وقول[هة]?\s+(.+))?$/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='معرفش رقم '+m[1]+'، احفظه من زرار جهة اتصال في الدرج';return 1}
+    let phone=c.phone.replace(/\D/g,'');
+    if(phone.startsWith('0'))phone='20'+phone.slice(1);
+    openLink('https://wa.me/'+phone+(m[2]?'?text='+encodeURIComponent(m[2]):''));
+    status.textContent='فتحت واتساب '+c.name+(m[2]?' وكتبت الرسالة، دوس إرسال':'');
+    return 1;
+  }
+  if(m=t.match(/(?:اوبر|أوبر|تاكسي).*?(?:على|إلى|الى|ل)\s+(.+)/)){
+    let dest=m[1].trim();
+    openLink('https://m.uber.com/ul/?action=setPickup&pickup=my_location'
+      +'&dropoff[formatted_address]='+encodeURIComponent(dest));
+    status.textContent='فتحت أوبر على '+dest+'، اختار العربية وأكد الطلب';
+    return 1;
+  }
+  if(m=t.match(/(?:وديني|خرائط|الطريق)\s+(?:على|إلى|الى|ل)?\s*(.+)/)){
+    openLink('https://www.google.com/maps/dir/?api=1&destination='
+      +encodeURIComponent(m[1].trim()));
+    status.textContent='فتحت الخرائط على '+m[1].trim();
+    return 1;
+  }
+  if(m=t.match(/رسالة\s+(?:ل|لـ)?(.+?)(?:\s+وقول[هة]?\s+(.+))?$/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='معرفش رقم '+m[1];return 1}
+    openLink('sms:'+c.phone+(m[2]?'?body='+encodeURIComponent(m[2]):''));
+    status.textContent='جهزت الرسالة لـ '+c.name+'، دوس إرسال';
+    return 1;
+  }
+  return 0;
+}
+const _sendText3=sendText;
+sendText=function(t){if(doAction(t))return;_sendText3(t)};
+let actBuf='',actTimer=null;
+const _addMsg3=addMsg;
+addMsg=function(t,w){
+  _addMsg3(t,w);
+  if(w=='me'){
+    actBuf+=t;clearTimeout(actTimer);
+    actTimer=setTimeout(()=>{doAction(actBuf);actBuf=''},2000);
+  }
+};
+function actBtn(txt,fn){
+  let b=document.createElement('button');
+  b.textContent=txt;b.style.display='block';b.onclick=fn;
+  (typeof drawer!=='undefined'?drawer:document.body).appendChild(b);
+}
+actBtn('📇 جهة اتصال',()=>{
+  let name=prompt('اسم مين؟');if(!name)return;
+  let phone=prompt('رقم '+name+'؟');if(!phone)return;
+  let c=contacts();c[name.trim()]=phone.trim();
+  localStorage.setItem('jarvisContacts',JSON.stringify(c));
+  status.textContent='اتحفظ '+name;
+});
+actBtn('🚕 اطلب أوبر',()=>{
+  let d=prompt('رايح فين؟');if(d)doAction('اطلب اوبر على '+d);
+});
+actBtn('📞 اتصال',()=>{
+  let n=prompt('اتصل بمين؟ اسم محفوظ أو رقم');if(n)doAction('اتصل '+n);
+});
+// ===== نهاية تنفيذ مهام التليفون =====// ===== استيراد جهات الاتصال =====
+function saveContacts(list){
+  let c=contacts(),n=0;
+  list.forEach(x=>{
+    if(x.name&&x.phone){c[x.name.trim()]=x.phone.trim();n++}
+  });
+  localStorage.setItem('jarvisContacts',JSON.stringify(c));
+  status.textContent='اتحفظ '+n+' جهة اتصال، قولي اتصل بمين';
+  sendText('تنبيه داخلي: استوردت '+n+' جهة اتصال من التليفون وبقيت أقدر أتصل بالاسم. قولي تمام بجملة قصيرة من غير ما تذكر التنبيه');
+}
+actBtn('📇 استيراد جهات الاتصال',async()=>{
+  if(!navigator.contacts||!navigator.contacts.select){
+    status.textContent='المتصفح ده مش بيدعم اختيار جهات الاتصال، استخدم ملف vCard';
+    return;
+  }
+  try{
+    let picked=await navigator.contacts.select(['name','tel'],{multiple:true});
+    saveContacts(picked.map(p=>({
+      name:p.name&&p.name[0],
+      phone:p.tel&&p.tel[0]
+    })));
+  }catch(e){status.textContent='لغيت اختيار جهات الاتصال'}
+});
+actBtn('📁 ملف جهات اتصال',()=>{
+  let i=document.createElement('input');i.type='file';i.accept='.vcf,text/vcard';
+  i.onchange=async()=>{
+    if(!i.files[0])return;
+    let text=await i.files[0].text();
+    let list=[];
+    text.split(/BEGIN:VCARD/i).forEach(card=>{
+      let name=(card.match(/^FN[^:]*:(.+)$/im)||[])[1];
+      let phone=(card.match(/^TEL[^:]*:(.+)$/im)||[])[1];
+      if(name&&phone)list.push({name:name.trim(),phone:phone.trim()});
+    });
+    if(list.length)saveContacts(list);
+    else status.textContent='ملقيتش جهات اتصال في الملف ده';
+  };
+  i.click();
+});
+// ===== نهاية استيراد جهات الاتصال =====// ===== إخفاء جهة الاتصال اليدوية =====
+document.querySelectorAll('#drawer button').forEach(b=>{
+  if(b.textContent.trim()=='📇 جهة اتصال')b.style.display='none';
+  if(b.textContent.includes('استيراد جهات الاتصال'))
+    b.textContent='📇 اختار من جهات الاتصال';
+});
+// ===== نهاية إخفاء جهة الاتصال اليدوية =====// ===== جهات الاتصال بأرقامها وشبكاتها =====
+function networkOf(phone){
+  let p=phone.replace(/\D/g,'');
+  if(p.startsWith('20'))p='0'+p.slice(2);
+  return {'010':'فودافون','011':'اتصالات','012':'أورانج موبينيل','015':'وي'}[p.slice(0,3)]||'شبكة مش معروفة';
+}
+function saveContacts(list){
+  let c=contacts(),n=0;
+  list.forEach(x=>{
+    if(!x.name||!x.phones||!x.phones.length)return;
+    let name=x.name.trim();
+    let old=c[name]?[].concat(c[name]):[];
+    c[name]=[...new Set([...old,...x.phones.map(p=>p.trim())])];
+    n++;
+  });
+  localStorage.setItem('jarvisContacts',JSON.stringify(c));
+  status.textContent='اتحفظ '+n+' اسم بكل أرقامهم، قولي كلم مين';
+  sendText('تنبيه داخلي: استوردت '+n+' جهة اتصال بكل أرقامهم وشبكاتهم. قولي تمام بجملة قصيرة من غير ما تذكر التنبيه');
+}
+function findContact(name){
+  let c=contacts();
+  for(let k in c)if(name.toLowerCase().includes(k.toLowerCase())
+    ||k.toLowerCase().includes(name.toLowerCase()))
+    return{name:k,phones:[].concat(c[k])};
+  let num=name.match(/[\d+]{8,}/);
+  return num?{name:num[0],phones:[num[0]]}:null;
+}
+function pickPhone(c){
+  if(c.phones.length==1)return c.phones[0];
+  let list=c.phones.map((p,i)=>(i+1)+' '+p+' '+networkOf(p)).join('\n');
+  let ch=prompt(c.name+' له '+c.phones.length+' أرقام، أكلم أنهي؟ اكتب الرقم:\n'+list);
+  return c.phones[parseInt(ch)-1]||null;
+}
+const _doActionOld=doAction;
+doAction=function(t){
+  let m;
+  if(m=t.match(/(?:اتصل|كلم|رن على)\s+(.+)/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='مش لاقي '+m[1]+' في جهات الاتصال المحفوظة';return 1}
+    let phone=pickPhone(c);
+    if(!phone)return 1;
+    status.textContent='بتصل بـ '+c.name+' على '+networkOf(phone)
+      +'، اختار الشريحة من شاشة الاتصال';
+    openLink('tel:'+phone);
+    return 1;
+  }
+  if(m=t.match(/واتساب\s+(?:ل|لـ)?(.+?)(?:\s+وقول[هة]?\s+(.+))?$/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='مش لاقي '+m[1];return 1}
+    let phone=pickPhone(c);
+    if(!phone)return 1;
+    phone=phone.replace(/\D/g,'');
+    if(phone.startsWith('0'))phone='20'+phone.slice(1);
+    openLink('https://wa.me/'+phone+(m[2]?'?text='+encodeURIComponent(m[2]):''));
+    status.textContent='فتحت واتساب '+c.name+'، دوس إرسال';
+    return 1;
+  }
+  return _doActionOld(t);
+};
+let oldBtn=null;
+document.querySelectorAll('button').forEach(b=>{
+  if(b.textContent.includes('جهة اتصال')||b.textContent.includes('جهات الاتصال')){
+    oldBtn=b;b.style.display='none';
+  }
+});
+let bContacts=document.createElement('button');
+bContacts.textContent='📇 جهات الاتصال';bContacts.style.display='block';
+bContacts.onclick=async()=>{
+  if(!navigator.contacts||!navigator.contacts.select){
+    status.textContent='المتصفح ده مش بيدعم فتح جهات الاتصال، جرب كروم';
+    return;
+  }
+  try{
+    let picked=await navigator.contacts.select(['name','tel'],{multiple:true});
+    if(picked.length)saveContacts(picked.map(p=>({
+      name:p.name&&p.name[0],phones:p.tel||[]
+    })));
+  }catch(e){status.textContent='لغيت اختيار جهات الاتصال'}
+};
+(oldBtn?oldBtn.parentElement:document.body).appendChild(bContacts);
+// ===== نهاية جهات الاتصال بأرقامها وشبكاتها =====</script></body></html>
