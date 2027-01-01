@@ -2085,4 +2085,42 @@ function cleanCode(){
   inp.click();
 }
 actBtn('🧹 تنظيف الكود القديم',cleanCode);
-// ===== نهاية منظف الكود =====</script></body></html>
+// ===== نهاية منظف الكود =====// ===== التنظيف التلقائي من GitHub =====
+document.querySelectorAll('button').forEach(function(b){
+  if(b.textContent.includes('تنظيف الكود القديم'))b.style.display='none';
+});
+async function autoClean(){
+  let cfg=await githubCfg();if(!cfg)return;
+  status.textContent='بيجيب الملف من GitHub وبينضفه...';
+  try{
+    let api='https://api.github.com/repos/'+cfg.repo+'/contents/index.html';
+    let r=await fetch(api,{headers:{Authorization:'Bearer '+cfg.token}});
+    let j=await r.json();
+    if(!j.content)throw new Error(j.message||'ملقيتش الملف');
+    let src=decodeURIComponent(escape(atob(j.content.replace(/\n/g,''))));
+    let parts=src.split(/(?=\/\/ ===== )/);
+    let seen={},removed=[],keep=[];
+    for(let i=parts.length-1;i>=0;i--){
+      let m=parts[i].match(/^\/\/ ===== (.+?) =====/);
+      if(m&&seen[m[1]]){removed.push(m[1]);continue}
+      if(m)seen[m[1]]=true;
+      keep.unshift(parts[i]);
+    }
+    if(!removed.length){status.textContent='الملف نضيف، مفيش نسخ قديمة مكررة';return}
+    let cleaned=keep.join('');
+    let put=await fetch(api,{
+      method:'PUT',
+      headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},
+      body:JSON.stringify({
+        message:'تنظيف النسخ القديمة المكررة',
+        content:btoa(unescape(encodeURIComponent(cleaned))),
+        sha:j.sha
+      })
+    });
+    let pj=await put.json();
+    if(pj.message&&!pj.commit)throw new Error(pj.message);
+    status.textContent='اتنضف واترفع، اتشال: '+removed.join('، ')+'. حدث الصفحة بعد دقيقة';
+  }catch(e){status.textContent='التنظيف فشل: '+e.message}
+}
+actBtn('🧹 تنظيف تلقائي',autoClean);
+// ===== نهاية التنظيف التلقائي =====</script></body></html>
