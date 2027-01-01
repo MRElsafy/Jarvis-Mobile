@@ -96,4 +96,122 @@ else if(f.type.startsWith('image/')){if(!ws||ws.readyState!=1){status.textConten
 else if(f.type.startsWith('audio/')||f.type.startsWith('video/')){if(f.size>15*1024*1024){status.textContent='الملف كبير، خليه أقل من 15 ميجا في المرحلة دي';return}if(!ws||ws.readyState!=1){status.textContent='شغله الأول عشان يسمعه';return}bub.jarvis=null;addMsg('🎬 '+f.name,'me');bub.me=null;ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:'رفعت لك ملف '+(f.type.startsWith('audio')?'صوتي':'فيديو')+' اسمه '+f.name+'، اسمعه وشوفه وقولي فهمت منه إيه، وخليه عندك عشان ممكن أطلب تعديل أو مونتاج عليه'},{inlineData:{mimeType:f.type,data:await fileB64(f)}}]}],turnComplete:true}}))}
 else{let t=await f.text();sendText('رفعت لك ملف اسمه '+f.name+' وده محتواه:\n'+t.slice(0,20000)+'\nقولي قريته واسألني عايزني أعمل بيه إيه')}
 status.textContent='وصل '+f.name}catch(err){status.textContent='معرفتش أقرا الملف: '+err.message}e.target.value=''};
-</script></body></html>
+// ===== قراءة وورد وإكسل =====
+async function docxText(f){
+  if(typeof mammoth=='undefined')
+    await new Promise((res,rej)=>{let s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';
+      s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  let r=await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()});
+  return r.value;
+}
+async function xlsxText(f){
+  if(typeof XLSX=='undefined')
+    await new Promise((res,rej)=>{let s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  let wb=XLSX.read(await f.arrayBuffer()),out='';
+  wb.SheetNames.forEach(n=>{out+='ورقة '+n+':\n'+XLSX.utils.sheet_to_csv(wb.Sheets[n])+'\n'});
+  return out;
+}
+const _oldFileChange=document.getElementById('fileIn').onchange;
+document.getElementById('fileIn').onchange=async e=>{
+  let f=e.target.files[0];if(!f)return;
+  let n=f.name.toLowerCase();
+  if(n.endsWith('.docx')||n.endsWith('.xlsx')||n.endsWith('.xls')){
+    uploadedFiles.push(f);
+    status.textContent='برفع '+f.name+'...';
+    try{
+      let t=n.endsWith('.docx')?await docxText(f):await xlsxText(f);
+      sendText('رفعت لك ملف اسمه '+f.name+' وده محتواه:\n'+t.slice(0,20000)+'\nقولي قريته واسألني عايزني أعمل بيه إيه');
+      status.textContent='وصل '+f.name;
+    }catch(err){status.textContent='معرفتش أقرا الملف: '+err.message}
+    e.target.value='';
+  }else _oldFileChange(e);
+};
+// ===== نهاية قراءة وورد وإكسل =====// ===== العقل والذاكرة الكبيرة =====
+let idb=null,memBuf={me:'',jarvis:''},memTimer=null,ctxSent=0;
+function openIDB(){return new Promise(res=>{
+  let r=indexedDB.open('jarvisBrain',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('log',{autoIncrement:true});
+  r.onsuccess=()=>{idb=r.result;res()};
+  r.onerror=()=>res();
+})}
+openIDB();
+function memSave(who,text){
+  if(!text.trim())return;
+  let e={who,text:text.trim(),at:Date.now()};
+  if(idb)try{idb.transaction('log','readwrite').objectStore('log').add(e)}catch(err){}
+  let recent=load('jarvisRecent');recent.push(e);
+  if(recent.length>200)recent=recent.slice(-200);
+  save('jarvisRecent',recent);
+  let t=e.text;
+  if(who=='me'&&(/غلط|مش صح|الصح|صلح|متعملش كده/.test(t))){
+    let l=load('jarvisLessons');l.push('تصحيح من مصطفى: '+t);save('jarvisLessons',l);
+  }
+  if(who=='me'&&(/برافو|صح كده|تمام كده|عاش|ممتاز/.test(t))){
+    let s=load('jarvisSuccess');s.push(t);save('jarvisSuccess',s);
+  }
+}
+function memAll(){return new Promise(res=>{
+  if(!idb)return res(load('jarvisRecent'));
+  let out=[],cur=idb.transaction('log').objectStore('log').openCursor();
+  cur.onsuccess=()=>{let c=cur.result;
+    if(c){out.push(c.value);c.continue()}else res(out)};
+  cur.onerror=()=>res(load('jarvisRecent'));
+})}
+const _addMsg=addMsg;
+addMsg=function(t,w){
+  _addMsg(t,w);
+  memBuf[w]+=t;
+  clearTimeout(memTimer);
+  memTimer=setTimeout(()=>{
+    ['me','jarvis'].forEach(k=>{if(memBuf[k]){memSave(k,memBuf[k]);memBuf[k]=''}});
+  },2500);
+};
+async function sendBrainContext(){
+  if(ctxSent||!ws||ws.readyState!=1||!greeted)return;
+  ctxSent=1;
+  let all=await memAll(),last=all.slice(-40);
+  let ctx='تنبيه داخلي بذاكرتك الكبيرة، متذكرش التنبيه ده: عندك '+all.length+' رسالة محفوظة من كلامنا اللي فات وممنوع تنسى منها حاجة. '
+    +'آخر كلامنا: '+last.map(e=>(e.who=='me'?'مصطفى: ':'انت: ')+e.text).join(' | ')
+    +'. ذاكرتك: '+load('jarvisMemory').join('، ')
+    +'. أخطاء اتعلمت منها وممنوع تكررها: '+load('jarvisLessons').join('، ')
+    +'. نجاحات عجبتني وكررها: '+load('jarvisSuccess').join('، ')
+    +'. لو سألتك عن حاجة قديمة ومش في اللي فوق، قول هتدور في ذاكرتك ومتألفش.';
+  ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:ctx}]}],turnComplete:false}}));
+}
+setInterval(()=>{if(live&&greeted)sendBrainContext();if(!live)ctxSent=0},1000);
+const _sendText=sendText;
+sendText=async function(t){
+  if(/فاكر|قلت لك|اتكلمنا|قبل كده|المرة اللي فاتت/.test(t)){
+    let all=await memAll();
+    let words=t.split(/\s+/).filter(w=>w.length>3);
+    let hits=all.filter(e=>words.some(w=>e.text.includes(w))).slice(-15);
+    if(hits.length&&ws&&ws.readyState==1)
+      ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:'تنبيه داخلي من ذاكرتك الكبيرة عن كلامنا القديم: '+hits.map(e=>(e.who=='me'?'مصطفى: ':'انت: ')+e.text).join(' | ')}]}],turnComplete:false}}));
+  }
+  _sendText(t);
+};
+const bBrain=document.createElement('button');
+bBrain.textContent='🧠 ذاكرته';bBrain.style.display='block';
+bBrain.onclick=async()=>{
+  let all=await memAll();
+  alert('محفوظ عنده '+all.length+' رسالة من كلامكم\n'
+    +'ذاكرة: '+load('jarvisMemory').length+' معلومة\n'
+    +'دروس من الأخطاء: '+load('jarvisLessons').length+'\n'
+    +'نجاحات: '+load('jarvisSuccess').length);
+};
+const bBackup=document.createElement('button');
+bBackup.textContent='💾 نسخة ذاكرة';bBackup.style.display='block';
+bBackup.onclick=async()=>{
+  let data={log:await memAll(),memory:load('jarvisMemory'),
+    lessons:load('jarvisLessons'),success:load('jarvisSuccess'),
+    tasks:load('jarvisTasks'),assistants:load('jarvisAssistants')};
+  let a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download='jarvis-memory.json';a.click();
+  status.textContent='نزلت نسخة من ذاكرته كلها عندك';
+};
+bar.appendChild(bBrain);bar.appendChild(bBackup);
+// ===== نهاية العقل والذاكرة الكبيرة =====</script></body></html>
