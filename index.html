@@ -573,4 +573,169 @@ gameBtn('🁢 دومينو',()=>{
   drawDom();
   sendText('بدأنا لعبة دومينو، العب باحتراف وحلل الحركات والأنماط وابتكر أسلوب مضاد، وعلق بصوتك على اللعب');
 });
-// ===== نهاية النكت والألغاز والشطرنج والدومينو =====</script></body></html>
+// ===== نهاية النكت والألغاز والشطرنج والدومينو =====// ===== إصلاح السمع =====
+focusMode=0;
+addressedUntil=Date.now()+86400000;
+updFocusBtn();
+setInterval(()=>{
+  if(micC&&micC.state=='suspended')micC.resume();
+  if(playC&&playC.state=='suspended')playC.resume();
+},1000);
+// ===== نهاية إصلاح السمع =====// ===== قراءة PDF وWord وExcel =====
+function loadLib(src){return new Promise((res,rej)=>{
+  let s=document.createElement('script');s.src=src;
+  s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+async function sendLong(name,text){
+  text=text.trim();
+  if(!text){status.textContent='الملف فاضي أو معرفتش أقراه';return}
+  let parts=Math.ceil(text.length/10000);
+  for(let i=0;i<parts;i++)
+    sendText('ده محتوى ملف '+name+(parts>1?' جزء '+(i+1)+' من '+parts:'')
+      +':\n'+text.slice(i*10000,(i+1)*10000)
+      +(i==parts-1?'\nخلص الملف، لخصهولي وقولي أهم اللي فيه':''));
+}
+async function readAnyFile(f){
+  status.textContent='بفك ملف '+f.name+'...';
+  let ext=f.name.split('.').pop().toLowerCase();
+  try{
+    if(f.type.startsWith('image/')){
+      let r=new FileReader();
+      r.onload=()=>{ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[
+        {text:'بص على الصورة دي وقولي شايف إيه بالتفصيل'},
+        {inlineData:{mimeType:f.type,data:r.result.split(',')[1]}}]}],turnComplete:true}}))};
+      r.readAsDataURL(f);return;
+    }
+    if(ext=='pdf'){
+      if(typeof pdfjsLib=='undefined'){
+        await loadLib('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+        pdfjsLib.GlobalWorkerOptions.workerSrc=
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+      let pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+      let text='';
+      for(let i=1;i<=pdf.numPages;i++){
+        let page=await pdf.getPage(i);
+        let tc=await page.getTextContent();
+        text+='\n--- صفحة '+i+' ---\n'+tc.items.map(x=>x.str).join(' ');
+      }
+      if(text.replace(/--- صفحة \d+ ---/g,'').trim().length>50)
+        return sendLong(f.name,text);
+      status.textContent='الـ PDF ده صور، هبعتهاله يشوفه';
+      let parts=[{text:'ده ملف PDF متصور اسمه '+f.name+'، اقرا صفحاته وقولي اللي فيه'}];
+      for(let i=1;i<=Math.min(pdf.numPages,4);i++){
+        let page=await pdf.getPage(i);
+        let vp=page.getViewport({scale:1.5});
+        let cv=document.createElement('canvas');
+        cv.width=vp.width;cv.height=vp.height;
+        await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+        parts.push({inlineData:{mimeType:'image/jpeg',
+          data:cv.toDataURL('image/jpeg',.8).split(',')[1]}});
+      }
+      ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts}],turnComplete:true}}));
+      return;
+    }
+    if(ext=='docx'){
+      if(typeof mammoth=='undefined')
+        await loadLib('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');
+      let r=await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()});
+      return sendLong(f.name,r.value);
+    }
+    if(ext=='xlsx'||ext=='xls'){
+      if(typeof XLSX=='undefined')
+        await loadLib('https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js');
+      let wb=XLSX.read(await f.arrayBuffer());
+      let text=wb.SheetNames.map(n=>'--- شيت '+n+' ---\n'
+        +XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\n');
+      return sendLong(f.name,text);
+    }
+    sendLong(f.name,await f.text());
+  }catch(e){status.textContent='معرفتش أقرا '+f.name+': '+e.message}
+}
+let bRead=document.createElement('button');
+bRead.textContent='📂 اقرا ملف';bRead.style.display='block';
+bRead.onclick=()=>{
+  if(!ws||ws.readyState!=1){status.textContent='شغلني الأول';return}
+  let i=document.createElement('input');i.type='file';
+  i.accept='.pdf,.docx,.xlsx,.xls,.txt,.csv,image/*';
+  i.onchange=()=>i.files[0]&&readAnyFile(i.files[0]);
+  i.click();
+};
+(typeof drawer!=='undefined'?drawer:document.body).appendChild(bRead);
+// ===== نهاية قراءة PDF وWord وExcel =====// ===== تنفيذ مهام التليفون =====
+function contacts(){try{return JSON.parse(localStorage.getItem('jarvisContacts'))||{}}catch(e){return{}}}
+function findContact(name){
+  let c=contacts();
+  for(let k in c)if(name.includes(k)||k.includes(name))return{name:k,phone:c[k]};
+  let num=name.match(/[\d+]{8,}/);
+  return num?{name:num[0],phone:num[0]}:null;
+}
+function openLink(url){let a=document.createElement('a');a.href=url;a.target='_blank';a.click()}
+function doAction(t){
+  let m;
+  if(m=t.match(/(?:اتصل|كلم|رن على)\s+(.+)/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='معرفش رقم '+m[1]+'، احفظه من زرار جهة اتصال في الدرج';return 1}
+    status.textContent='بتصل بـ '+c.name;
+    openLink('tel:'+c.phone);return 1;
+  }
+  if(m=t.match(/واتساب\s+(?:ل|لـ)?(.+?)(?:\s+وقول[هة]?\s+(.+))?$/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='معرفش رقم '+m[1]+'، احفظه من زرار جهة اتصال في الدرج';return 1}
+    let phone=c.phone.replace(/\D/g,'');
+    if(phone.startsWith('0'))phone='20'+phone.slice(1);
+    openLink('https://wa.me/'+phone+(m[2]?'?text='+encodeURIComponent(m[2]):''));
+    status.textContent='فتحت واتساب '+c.name+(m[2]?' وكتبت الرسالة، دوس إرسال':'');
+    return 1;
+  }
+  if(m=t.match(/(?:اوبر|أوبر|تاكسي).*?(?:على|إلى|الى|ل)\s+(.+)/)){
+    let dest=m[1].trim();
+    openLink('https://m.uber.com/ul/?action=setPickup&pickup=my_location'
+      +'&dropoff[formatted_address]='+encodeURIComponent(dest));
+    status.textContent='فتحت أوبر على '+dest+'، اختار العربية وأكد الطلب';
+    return 1;
+  }
+  if(m=t.match(/(?:وديني|خرائط|الطريق)\s+(?:على|إلى|الى|ل)?\s*(.+)/)){
+    openLink('https://www.google.com/maps/dir/?api=1&destination='
+      +encodeURIComponent(m[1].trim()));
+    status.textContent='فتحت الخرائط على '+m[1].trim();
+    return 1;
+  }
+  if(m=t.match(/رسالة\s+(?:ل|لـ)?(.+?)(?:\s+وقول[هة]?\s+(.+))?$/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='معرفش رقم '+m[1];return 1}
+    openLink('sms:'+c.phone+(m[2]?'?body='+encodeURIComponent(m[2]):''));
+    status.textContent='جهزت الرسالة لـ '+c.name+'، دوس إرسال';
+    return 1;
+  }
+  return 0;
+}
+const _sendText3=sendText;
+sendText=function(t){if(doAction(t))return;_sendText3(t)};
+let actBuf='',actTimer=null;
+const _addMsg3=addMsg;
+addMsg=function(t,w){
+  _addMsg3(t,w);
+  if(w=='me'){
+    actBuf+=t;clearTimeout(actTimer);
+    actTimer=setTimeout(()=>{doAction(actBuf);actBuf=''},2000);
+  }
+};
+function actBtn(txt,fn){
+  let b=document.createElement('button');
+  b.textContent=txt;b.style.display='block';b.onclick=fn;
+  (typeof drawer!=='undefined'?drawer:document.body).appendChild(b);
+}
+actBtn('📇 جهة اتصال',()=>{
+  let name=prompt('اسم مين؟');if(!name)return;
+  let phone=prompt('رقم '+name+'؟');if(!phone)return;
+  let c=contacts();c[name.trim()]=phone.trim();
+  localStorage.setItem('jarvisContacts',JSON.stringify(c));
+  status.textContent='اتحفظ '+name;
+});
+actBtn('🚕 اطلب أوبر',()=>{
+  let d=prompt('رايح فين؟');if(d)doAction('اطلب اوبر على '+d);
+});
+actBtn('📞 اتصال',()=>{
+  let n=prompt('اتصل بمين؟ اسم محفوظ أو رقم');if(n)doAction('اتصل '+n);
+});
+// ===== نهاية تنفيذ مهام التليفون =====</script></body></html>
