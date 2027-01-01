@@ -777,4 +777,10 @@ actBtn('📁 ملف جهات اتصال',()=>{
   };
   i.click();
 });
-// ===== نهاية استيراد جهات الاتصال =====</script></body></html>
+// ===== نهاية استيراد جهات الاتصال =====// ===== إخفاء جهة الاتصال اليدوية =====
+document.querySelectorAll('#drawer button').forEach(b=>{
+  if(b.textContent.trim()=='📇 جهة اتصال')b.style.display='none';
+  if(b.textContent.includes('استيراد جهات الاتصال'))
+    b.textContent='📇 اختار من جهات الاتصال';
+});
+// ===== نهاية إخفاء جهة الاتصال اليدوية =====</script></body></html>
