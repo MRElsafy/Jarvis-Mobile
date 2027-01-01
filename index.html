@@ -1372,4 +1372,145 @@ writeSelfCode=async function(desc){
     sendText('تنبيه داخلي: كتبت كود إضافة '+desc+' وعرضته في الشات. اسألني بصوتك أوافق أنفذها ولا أرفض، من غير ما تذكر التنبيه');
   }catch(e){status.textContent='معرفش يكتب الكود: '+e.message}
 };
-// ===== نهاية إصلاح كتابة الكود =====</script></body></html>
+// ===== نهاية إصلاح كتابة الكود =====// ===== إدارة الحسابات بموافقتك =====
+let pendingAccount=null;
+function accountBtn(name,url){actBtn(name,()=>window.open(url,'_blank'))}
+accountBtn('📘 فيسبوك','https://www.facebook.com');
+accountBtn('📷 انستجرام','https://www.instagram.com');
+accountBtn('📧 جيميل','https://mail.google.com');
+accountBtn('📣 مدير الإعلانات','https://adsmanager.facebook.com');
+accountBtn('💬 رسايل فيسبوك','https://www.facebook.com/messages');
+const _doActionAccounts=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionAccounts(t);
+  if(/راجع حساباتي|راجع الحسابات|حالة حساباتي/.test(t)){
+    status.textContent='مراجعة: رسايل، تفاعل، مشاهدات، إعلانات، منشورات قديمة';
+    sendText('تنبيه داخلي: اعمل مراجعة حساباتي معايا خطوة خطوة: اسألني عن الرسايل والتفاعل والمشاهدات والإعلانات والمنشورات القديمة، ولو لقيت انخفاض أو خطأ اقترح تعديل واطلب إذني قبل أي تنفيذ، واختبر اقتراحك ٣ مرات في كلامك قبل ما تعرضه، ولو مش فاهم حاجة اسألني ومتألفش أرقام. من غير ما تذكر التنبيه');
+    return 1;
+  }
+  let m=t.match(/(?:اقترح|اعرض عليا)\s+(.+)/);
+  if(m){
+    pendingAccount=m[1].trim();
+    status.textContent='مستني موافقتك على: '+pendingAccount+'، قولي وافق أو ارفض';
+    return 1;
+  }
+  if(pendingAccount&&/^(وافق|موافق|نفذ)/.test(t.trim())){
+    status.textContent='وافقت على: '+pendingAccount+'، افتح الحساب من الدرج ونفذها أو قولي أفتحلك ايه';
+    pendingAccount=null;return 1;
+  }
+  if(pendingAccount&&/^(ارفض|لا|الغي)/.test(t.trim())){
+    status.textContent='اترفض: '+pendingAccount;
+    pendingAccount=null;return 1;
+  }
+  if(/افتح فيسبوك/.test(t)){window.open('https://www.facebook.com','_blank');return 1}
+  if(/افتح انستجرام/.test(t)){window.open('https://www.instagram.com','_blank');return 1}
+  if(/افتح جيميل/.test(t)){window.open('https://mail.google.com','_blank');return 1}
+  if(/افتح الاعلانات|افتح الإعلانات/.test(t)){window.open('https://adsmanager.facebook.com','_blank');return 1}
+  return _doActionAccounts(t);
+};
+setTimeout(()=>sendText('تنبيه داخلي دائم: في الحسابات والإعلانات، راجع باستمرار ولاحظ انخفاض التفاعل والمشاهدات وقدم المنشورات، واقترح التجديد أو التعديل، بس متنفذش حاجة من غير إذني، واعرض الاقتراح بقولك اقترح كذا. قبل ما تعرض أي حاجة اختبرها ٣ مرات وتأكد إنها مظبوطة زي ما طلبت، ولو مش فاهم اسألني ومتألفش. متطلبش كلمة سر أبدا. من غير ما تذكر التنبيه'),4000);
+// ===== نهاية إدارة الحسابات بموافقتك =====// ===== كل الحسابات والتقرير اليومي =====
+accountBtn('🎵 تيك توك','https://www.tiktok.com');
+accountBtn('💼 لينكدإن','https://www.linkedin.com');
+accountBtn('💬 واتساب','https://web.whatsapp.com');
+accountBtn('▶️ يوتيوب','https://www.youtube.com');
+accountBtn('✈️ تيليجرام','https://web.telegram.org');
+function notifyMe(title,body){
+  if(Notification.permission==='granted')new Notification(title,{body:body});
+  status.textContent=title+': '+body;
+}
+function logTask(t){
+  let log=load('jarvisLog');
+  log.push(new Date().toLocaleString('ar-EG')+' | '+t);
+  save('jarvisLog',log.slice(-300));
+}
+async function dailyReport(){
+  let today=new Date().toLocaleDateString('ar-EG');
+  let log=load('jarvisLog').filter(x=>x.startsWith(today.split(' ')[0])||true).slice(-50);
+  if(!log.length){status.textContent='مفيش مهام مسجلة النهاردة';return}
+  status.textContent='بيعمل التقرير اليومي...';
+  try{
+    let text=await askGeminiText('حلل مهام مساعد صوتي النهاردة واكتب تقرير قصير: ايه اتعمل، ايه اتكرر، ايه غلط، وازاي يطور نفسه بكرة في ٣ نقط. المهام:\n'+log.join('\n'));
+    let reports=load('jarvisReports');
+    reports.push(today+'\n'+text);
+    save('jarvisReports',reports.slice(-30));
+    let d=document.createElement('div');
+    d.className='msg jarvis';d.style.whiteSpace='pre-wrap';d.textContent=text;
+    chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
+    notifyMe('التقرير اليومي جاهز','راجعته وحللت مهامي، افتح الشات');
+    sendText('تنبيه داخلي: ده تقريري اليومي: '+text+' اعرضه عليا بصوتك باختصار، من غير ما تذكر التنبيه');
+  }catch(e){status.textContent='معرفش يعمل التقرير: '+e.message}
+}
+const _doActionReport=doAction;
+doAction=function(t){
+  if(!t.startsWith('تنبيه داخلي'))logTask(t);
+  if(t.startsWith('تنبيه داخلي'))return _doActionReport(t);
+  if(/التقرير اليومي|تقرير النهاردة|حلل مهامك|راجع يومك/.test(t)){dailyReport();return 1}
+  if(/فعل الاشعارات|فعل الإشعارات/.test(t)){askPermission('اشعارات');return 1}
+  let sites={'تيك توك':'https://www.tiktok.com','لينكدإن':'https://www.linkedin.com',
+    'واتساب':'https://web.whatsapp.com','يوتيوب':'https://www.youtube.com',
+    'تيليجرام':'https://web.telegram.org'};
+  for(let name in sites)if(t.includes('افتح '+name)){window.open(sites[name],'_blank');return 1}
+  return _doActionReport(t);
+};
+actBtn('📊 التقرير اليومي',dailyReport);
+setInterval(()=>{
+  let now=new Date();
+  let key='jarvisReport-'+now.toDateString();
+  if(now.getHours()===21&&!localStorage.getItem(key)){
+    localStorage.setItem(key,'1');dailyReport();
+  }
+},60000);
+// ===== نهاية كل الحسابات والتقرير اليومي =====// ===== جيت هاب =====
+accountBtn('🐙 جيت هاب','https://github.com');
+const _doActionGithub=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionGithub(t);
+  if(/افتح جيت هاب|افتح جيتهاب/.test(t)){
+    window.open('https://github.com','_blank');return 1;
+  }
+  return _doActionGithub(t);
+};
+// ===== نهاية جيت هاب =====// ===== رفع نفسه على جيت هاب بإذنك =====
+async function githubUpload(){
+  let cfg=loadO('jarvisGithub');
+  if(!cfg){
+    let repo=prompt('اسم المستودع بصيغة: اسمك/المستودع');
+    if(!repo)return;
+    let token=prompt('الصق مفتاح جيت هاب هنا، هيتحفظ على الجهاز بس');
+    if(!token)return;
+    cfg={repo:repo.trim(),token:token.trim()};
+    save('jarvisGithub',cfg);
+  }
+  if(!confirm('أرفع النسخة الحالية على '+cfg.repo+'؟'))return;
+  makeBackup('قبل الرفع على جيت هاب');
+  status.textContent='بيرفع نفسه على جيت هاب...';
+  let api='https://api.github.com/repos/'+cfg.repo+'/contents/index.html';
+  let headers={Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json'};
+  try{
+    let sha=null;
+    let old=await fetch(api,{headers:headers});
+    if(old.ok)sha=(await old.json()).sha;
+    let clone=document.documentElement.cloneNode(true);
+    let s=document.createElement('script');
+    s.textContent='localStorage.setItem("jarvisSelfCode",'+JSON.stringify(JSON.stringify(selfCode()))+');';
+    clone.querySelector('body').appendChild(s);
+    let html='<!DOCTYPE html>\n'+clone.outerHTML;
+    let body={message:'تطوير جارفيس '+new Date().toLocaleString('ar-EG'),
+      content:btoa(unescape(encodeURIComponent(html)))};
+    if(sha)body.sha=sha;
+    let r=await fetch(api,{method:'PUT',headers:headers,body:JSON.stringify(body)});
+    let j=await r.json();
+    if(!r.ok)throw new Error(j.message||r.status);
+    status.textContent='اترفع على جيت هاب، استنى دقيقة وحدث الصفحة';
+    notifyMe('اترفعت نسخة جديدة','على جيت هاب '+cfg.repo);
+  }catch(e){status.textContent='الرفع فشل: '+e.message}
+}
+const _doActionUpload=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionUpload(t);
+  if(/ارفع نفسك|ارفع النسخة|ارفع على جيت هاب/.test(t)){githubUpload();return 1}
+  return _doActionUpload(t);
+};
+actBtn('🐙 رفع نفسه على جيت هاب',githubUpload);
+// ===== نهاية رفع نفسه على جيت هاب =====</script></body></html>
