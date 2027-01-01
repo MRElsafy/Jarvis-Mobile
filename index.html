@@ -354,4 +354,223 @@ bDl.onclick=()=>{
   else findAndDownload(q.trim());
 };
 bar.appendChild(bDl);
-// ===== نهاية التنزيل من الإنترنت =====</script></body></html>
+// ===== نهاية التنزيل من الإنترنت =====// ===== تصغير الأزرار =====
+bar.id='addBar';
+let st=document.createElement('style');
+st.textContent=
+ '#addBar{gap:6px!important;margin-bottom:6px!important}'
+ +'#addBar button,#buttons button{padding:7px 9px!important;font-size:13px!important;border-radius:10px!important}'
+ +'#buttons{gap:6px!important;margin-bottom:8px!important}'
+ +'#chat{min-height:110px}'
+ +'#orb{width:105px;height:105px;font-size:40px}'
+ +'#cam{width:125px;height:94px}';
+document.head.appendChild(st);
+const bTools=document.createElement('button');
+bTools.textContent='🧰 الأدوات';bTools.style.display='block';
+let toolsOn=1;
+bTools.onclick=()=>{
+  toolsOn=!toolsOn;
+  bar.style.display=toolsOn?'flex':'none';
+  document.getElementById('buttons').style.display=toolsOn?'flex':'none';
+  bTools.textContent=toolsOn?'🧰 اخفي الأدوات':'🧰 الأدوات';
+};
+bTools.style.cssText='display:block;margin:0 auto 8px;background:#0c2a3a;color:#a5f3fc;border:1px solid #22d3ee;border-radius:10px;padding:7px 12px;font-size:13px';
+document.body.insertBefore(bTools,bar);
+// ===== نهاية تصغير الأزرار =====// ===== درج الأزرار الجانبي =====
+if(typeof bTools!=='undefined')bTools.style.display='none';
+let drawer=document.createElement('div');
+drawer.id='drawer';
+drawer.style.cssText='position:fixed;top:64px;right:8px;width:185px;max-height:72dvh;overflow-y:auto;background:rgba(6,32,46,.97);border:1px solid #22d3ee;border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px;z-index:50;transform:translateX(115%);transition:transform .25s';
+document.body.appendChild(drawer);
+let bMenu=document.createElement('button');
+bMenu.textContent='☰';
+bMenu.style.cssText='position:fixed;top:10px;right:10px;z-index:51;display:block;width:46px;height:46px;border-radius:50%;background:#0c2a3a;color:#a5f3fc;border:1px solid #22d3ee;font-size:20px';
+document.body.appendChild(bMenu);
+let drawerOpen=0;
+function setDrawer(o){
+  drawerOpen=o;
+  drawer.style.transform=o?'translateX(0)':'translateX(115%)';
+  bMenu.textContent=o?'✕':'☰';
+}
+bMenu.onclick=()=>setDrawer(!drawerOpen);
+const keepIds=['bMute','bCopy','bPaste','bUp','bSend'];
+[...bar.querySelectorAll('button')].forEach(b=>{
+  if(!keepIds.includes(b.id))drawer.appendChild(b);
+});
+[...document.getElementById('buttons').querySelectorAll('button')].forEach(b=>{
+  drawer.appendChild(b);
+});
+document.getElementById('buttons').style.display='none';
+[...drawer.querySelectorAll('button')].forEach(b=>{
+  b.style.cssText+=';display:block;width:100%;text-align:right';
+  b.addEventListener('click',()=>setDrawer(0));
+});
+bar.style.flexDirection='column';
+let chatRow=chatIn.parentElement;
+chatRow.style.order='1';chatRow.style.width='100%';
+let keepRow=document.createElement('div');
+keepRow.style.cssText='display:flex;gap:8px;justify-content:center;order:2;flex-wrap:wrap';
+['bMute','bCopy','bPaste','bUp'].forEach(id=>{
+  let b=document.getElementById(id);
+  if(b)keepRow.appendChild(b);
+});
+bar.appendChild(keepRow);
+// ===== نهاية درج الأزرار الجانبي =====// ===== النكت والألغاز والشطرنج والدومينو =====
+function gameBtn(txt,fn){
+  let b=document.createElement('button');
+  b.textContent=txt;b.style.display='block';b.onclick=fn;
+  (typeof drawer!=='undefined'?drawer:bar).appendChild(b);
+  return b;
+}
+gameBtn('😂 نكتة',()=>sendText('قول نكتة مصرية مرحة جدًا جديدة ما قلتهاش قبل كده، قصيرة وبأسلوب الشارع، وبعدها اسألني عايز واحدة تانية ولا لغز'));
+gameBtn('🧩 لغز',()=>sendText('العب معايا لعبة ألغاز: اديني لغز واحد بس من غير الحل، واستنى إجابتي، ولو غلط اديني تلميح صغير، ولو صح احتفل بيا واديني اللي بعده أصعب شوية'));
+// --- الشطرنج ---
+let chess=null,selSq=null,chessBox=null;
+const pieceIcon={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+const pieceVal={p:100,n:320,b:330,r:500,q:900,k:20000};
+function evalBoard(c){
+  let s=0;
+  c.board().flat().forEach(p=>{if(p)s+=(p.color=='w'?1:-1)*pieceVal[p.type]});
+  return s;
+}
+function minimax(c,depth,alpha,beta,maxing){
+  if(depth==0||c.game_over())return evalBoard(c);
+  let moves=c.moves();
+  if(maxing){
+    let best=-1e9;
+    for(let m of moves){c.move(m);best=Math.max(best,minimax(c,depth-1,alpha,beta,0));c.undo();
+      alpha=Math.max(alpha,best);if(beta<=alpha)break}
+    return best;
+  }else{
+    let best=1e9;
+    for(let m of moves){c.move(m);best=Math.min(best,minimax(c,depth-1,alpha,beta,1));c.undo();
+      beta=Math.min(beta,best);if(beta<=alpha)break}
+    return best;
+  }
+}
+function engineMove(){
+  let moves=chess.moves(),best=null,bs=1e9;
+  moves.sort(()=>Math.random()-.5);
+  for(let m of moves){
+    chess.move(m);
+    let s=minimax(chess,2,-1e9,1e9,1);
+    chess.undo();
+    if(s<bs){bs=s;best=m}
+  }
+  if(best){
+    let mv=chess.move(best);
+    drawChess();
+    sendText('تنبيه داخلي للتعليق بس: لعبت في الشطرنج '+mv.san
+      +(mv.captured?' وكلت قطعة':'')+(chess.in_check()?' وكش ملك':'')
+      +'. علق على حركتي بجملة مصرية قصيرة وحلل النمط وقولي خطتك المضادة، من غير ما تذكر التنبيه');
+  }
+  if(chess.game_over())status.textContent='خلصت اللعبة: '+(chess.in_checkmate()?'كش مات':'تعادل');
+}
+function drawChess(){
+  let bd=chess.board(),html='';
+  for(let r=0;r<8;r++)for(let f=0;f<8;f++){
+    let p=bd[r][f],sq='abcdefgh'[f]+(8-r);
+    let dark=(r+f)%2;
+    html+='<div data-sq="'+sq+'" style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:30px;cursor:pointer;background:'
+      +(selSq==sq?'#f59e0b':dark?'#155e75':'#a5f3fc')+';color:'
+      +(p&&p.color=='w'?'#fff':'#111')+';text-shadow:0 0 3px #000">'
+      +(p?pieceIcon[p.type]:'')+'</div>';
+  }
+  chessBox.querySelector('#board').innerHTML=html;
+  chessBox.querySelectorAll('[data-sq]').forEach(d=>d.onclick=()=>{
+    let sq=d.dataset.sq;
+    if(selSq){
+      let mv=chess.move({from:selSq,to:sq,promotion:'q'});
+      selSq=null;
+      if(mv){drawChess();setTimeout(engineMove,400);return}
+    }
+    selSq=sq;drawChess();
+  });
+}
+gameBtn('♟ شطرنج',async()=>{
+  if(typeof Chess=='undefined')
+    await new Promise((res,rej)=>{let s=document.createElement('script');
+      s.src='https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js';
+      s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  chess=new Chess();selSq=null;
+  if(chessBox)chessBox.remove();
+  chessBox=document.createElement('div');
+  chessBox.style.cssText='position:fixed;inset:0;background:rgba(2,11,20,.96);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px';
+  chessBox.innerHTML='<div style="color:#a5f3fc;font-size:18px">انت الأبيض، دوس على القطعة وبعدين على المربع</div>'
+    +'<div id="board" style="width:min(94vw,420px);display:grid;grid-template-columns:repeat(8,1fr);border:2px solid #22d3ee;border-radius:10px;overflow:hidden"></div>'
+    +'<button id="chessClose" style="display:block">اقفل الشطرنج</button>';
+  document.body.appendChild(chessBox);
+  chessBox.querySelector('#chessClose').onclick=()=>chessBox.remove();
+  drawChess();
+  sendText('بدأنا لعبة شطرنج، أنا الأبيض وانت الأسود، العب باحتراف وحلل كل حركة وابتكر أسلوب مضاد، وعلق بصوتك على اللعب');
+});
+// --- الدومينو ---
+let dom={me:[],jarvis:[],pile:[],ends:null,box:null};
+function domTile(t){return '['+t[0]+'|'+t[1]+']'}
+function drawDom(){
+  dom.box.querySelector('#domInfo').textContent=dom.ends
+    ?'الطرفين: '+dom.ends[0]+' و '+dom.ends[1]+' | معاه '+dom.jarvis.length+' قطعة'
+    :'دوس على قطعة تبدأ بيها';
+  dom.box.querySelector('#domMe').innerHTML=dom.me.map((t,i)=>
+    '<button data-i="'+i+'" style="display:block;font-size:17px">'+domTile(t)+'</button>').join('');
+  dom.box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>playDom(+b.dataset.i));
+}
+function domEnd(){
+  if(!dom.me.length)return status.textContent='كسبت الدومينو يا هندسة 🎉';
+  if(!dom.jarvis.length)return status.textContent='هو كسب الدومينو المرة دي';
+  let canMe=dom.me.some(t=>t.includes(dom.ends[0])||t.includes(dom.ends[1]));
+  let canJ=dom.jarvis.some(t=>t.includes(dom.ends[0])||t.includes(dom.ends[1]));
+  if(!canMe&&!canJ&&!dom.pile.length){
+    let s=a=>a.flat().reduce((x,y)=>x+y,0);
+    status.textContent='قفلت اللعبة، نقطك '+s(dom.me)+' ونقطه '+s(dom.jarvis);
+  }
+}
+function jarvisDom(){
+  let opts=dom.jarvis.map((t,i)=>({t,i}))
+    .filter(x=>x.t.includes(dom.ends[0])||x.t.includes(dom.ends[1]))
+    .sort((a,b)=>(b.t[0]+b.t[1])-(a.t[0]+a.t[1]));
+  if(!opts.length){
+    if(dom.pile.length){dom.jarvis.push(dom.pile.pop());drawDom();return setTimeout(jarvisDom,600)}
+    status.textContent='هو معندوش لعب، دورك';drawDom();domEnd();return;
+  }
+  let pick=opts[0];
+  dom.jarvis.splice(pick.i,1);
+  let side=pick.t.includes(dom.ends[0])?0:1;
+  dom.ends[side]=pick.t[0]==dom.ends[side]?pick.t[1]:pick.t[0];
+  drawDom();domEnd();
+  sendText('تنبيه داخلي للتعليق بس: لعبت دومينو '+domTile(pick.t)
+    +' وبقى الطرفين '+dom.ends[0]+' و '+dom.ends[1]
+    +'. علق بجملة مصرية قصيرة وحلل النمط، من غير ما تذكر التنبيه');
+}
+function playDom(i){
+  let t=dom.me[i];
+  if(!dom.ends){dom.ends=[t[0],t[1]];dom.me.splice(i,1);drawDom();return setTimeout(jarvisDom,600)}
+  let canL=t.includes(dom.ends[0]),canR=t.includes(dom.ends[1]);
+  if(!canL&&!canR){
+    if(dom.pile.length){dom.me.push(dom.pile.pop());drawDom();status.textContent='سحبت قطعة من الأرض'}
+    else status.textContent='معندكش لعب، استنى دوره';
+    return;
+  }
+  let side=canL&&canR?(confirm('تلعب على الطرف الشمال '+dom.ends[0]+'؟ إلغاء يعني اليمين '+dom.ends[1])?0:1):(canL?0:1);
+  dom.me.splice(i,1);
+  dom.ends[side]=t[0]==dom.ends[side]?t[1]:t[0];
+  drawDom();domEnd();
+  if(dom.me.length)setTimeout(jarvisDom,700);
+}
+gameBtn('🁢 دومينو',()=>{
+  let all=[];
+  for(let a=0;a<=6;a++)for(let b=a;b<=6;b++)all.push([a,b]);
+  all.sort(()=>Math.random()-.5);
+  dom.me=all.slice(0,7);dom.jarvis=all.slice(7,14);dom.pile=all.slice(14);dom.ends=null;
+  if(dom.box)dom.box.remove();
+  dom.box=document.createElement('div');
+  dom.box.style.cssText='position:fixed;inset:0;background:rgba(2,11,20,.96);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px';
+  dom.box.innerHTML='<div id="domInfo" style="color:#a5f3fc;font-size:18px;text-align:center"></div>'
+    +'<div id="domMe" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center"></div>'
+    +'<button id="domClose" style="display:block">اقفل الدومينو</button>';
+  document.body.appendChild(dom.box);
+  dom.box.querySelector('#domClose').onclick=()=>dom.box.remove();
+  drawDom();
+  sendText('بدأنا لعبة دومينو، العب باحتراف وحلل الحركات والأنماط وابتكر أسلوب مضاد، وعلق بصوتك على اللعب');
+});
+// ===== نهاية النكت والألغاز والشطرنج والدومينو =====</script></body></html>
