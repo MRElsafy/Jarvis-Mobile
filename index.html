@@ -738,4 +738,43 @@ actBtn('🚕 اطلب أوبر',()=>{
 actBtn('📞 اتصال',()=>{
   let n=prompt('اتصل بمين؟ اسم محفوظ أو رقم');if(n)doAction('اتصل '+n);
 });
-// ===== نهاية تنفيذ مهام التليفون =====</script></body></html>
+// ===== نهاية تنفيذ مهام التليفون =====// ===== استيراد جهات الاتصال =====
+function saveContacts(list){
+  let c=contacts(),n=0;
+  list.forEach(x=>{
+    if(x.name&&x.phone){c[x.name.trim()]=x.phone.trim();n++}
+  });
+  localStorage.setItem('jarvisContacts',JSON.stringify(c));
+  status.textContent='اتحفظ '+n+' جهة اتصال، قولي اتصل بمين';
+  sendText('تنبيه داخلي: استوردت '+n+' جهة اتصال من التليفون وبقيت أقدر أتصل بالاسم. قولي تمام بجملة قصيرة من غير ما تذكر التنبيه');
+}
+actBtn('📇 استيراد جهات الاتصال',async()=>{
+  if(!navigator.contacts||!navigator.contacts.select){
+    status.textContent='المتصفح ده مش بيدعم اختيار جهات الاتصال، استخدم ملف vCard';
+    return;
+  }
+  try{
+    let picked=await navigator.contacts.select(['name','tel'],{multiple:true});
+    saveContacts(picked.map(p=>({
+      name:p.name&&p.name[0],
+      phone:p.tel&&p.tel[0]
+    })));
+  }catch(e){status.textContent='لغيت اختيار جهات الاتصال'}
+});
+actBtn('📁 ملف جهات اتصال',()=>{
+  let i=document.createElement('input');i.type='file';i.accept='.vcf,text/vcard';
+  i.onchange=async()=>{
+    if(!i.files[0])return;
+    let text=await i.files[0].text();
+    let list=[];
+    text.split(/BEGIN:VCARD/i).forEach(card=>{
+      let name=(card.match(/^FN[^:]*:(.+)$/im)||[])[1];
+      let phone=(card.match(/^TEL[^:]*:(.+)$/im)||[])[1];
+      if(name&&phone)list.push({name:name.trim(),phone:phone.trim()});
+    });
+    if(list.length)saveContacts(list);
+    else status.textContent='ملقيتش جهات اتصال في الملف ده';
+  };
+  i.click();
+});
+// ===== نهاية استيراد جهات الاتصال =====</script></body></html>
