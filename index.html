@@ -1986,4 +1986,35 @@ function saveAccForm(name){
   testAcc(name);
 }
 actBtn('👤 الحسابات',openAccounts);
-// ===== نهاية زرار الحسابات =====</script></body></html>
+// ===== نهاية زرار الحسابات =====// ===== ذاكرة المهام الدائمة =====
+const SEED_TASKS=[
+ {id:'guard',text:'جرد: حماية الحسابات، مراقبة تنبيهات الدخول، نسخ احتياطية، فحص الروابط المشبوهة، تسجيل أي محاولة غريبة'},
+ {id:'accounts',text:'إدارة الحسابات المربوطة: نشر ورد على التعليقات ومتابعة الأداء بموافقة مصطفى'},
+ {id:'alerts',text:'تنبيه مصطفى فورًا بأي حاجة مهمة على واتساب بيزنس'}
+];
+function tasks(){
+  let t=[];try{t=JSON.parse(localStorage.getItem('jarvisTasks')||'[]')}catch(e){}
+  for(let s of SEED_TASKS)if(!t.find(x=>x.id===s.id))t.push(s);
+  localStorage.setItem('jarvisTasks',JSON.stringify(t));
+  return t;
+}
+function showTasks(){
+  let t=tasks();
+  showDraft('مهامي الثابتة اللي مش بنساها',t.map((x,i)=>(i+1)+'. '+x.text).join('\n'));
+}
+const _doActionTasks=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionTasks(t);
+  if(/مهامك|فاكر مهامك|ايه مهامك/.test(t)){showTasks();return 1}
+  let m=t.match(/افتكر مهمة\s+(.+)/);
+  if(m){
+    let list=tasks();
+    list.push({id:'t'+Date.now(),text:m[1]});
+    localStorage.setItem('jarvisTasks',JSON.stringify(list));
+    status.textContent='اتحفظت مهمة جديدة ومش هنساها';
+    return 1;
+  }
+  return _doActionTasks(t);
+};
+tasks();
+// ===== نهاية ذاكرة المهام =====</script></body></html>
