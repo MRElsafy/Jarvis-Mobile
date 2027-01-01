@@ -989,4 +989,103 @@ actBtn('📇 جهات الاتصال',async()=>{
     })));
   }catch(e){status.textContent='لغيت اختيار جهات الاتصال'}
 });
-// ===== نهاية التعديل النهائي =====</script></body></html>
+// ===== نهاية التعديل النهائي =====// ===== تعريف جارفيس بمهام التليفون =====
+let phoneNoteSent=null;
+setInterval(()=>{
+  if(typeof ws!=='undefined'&&ws&&ws.readyState==1&&phoneNoteSent!==ws){
+    phoneNoteSent=ws;
+    ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:
+      'تنبيه داخلي: أوامر الاتصال وواتساب والرسايل وأوبر والخرائط بينفذها النظام اللي شغال عليه، '
+      +'فلو طلب مني أي حاجة من دول أقول حاضر بس، وممنوع أقول معنديش صلاحية أو مقدرش. '
+      +'ولو النظام سأل أنهي شبكة أو رايح فين، أنا اللي بسأله بصوتي. متذكرش التنبيه.'
+    }]}],turnComplete:false}}));
+  }
+},1000);
+// ===== نهاية تعريف جارفيس بمهام التليفون =====// ===== إلغاء الألعاب =====
+document.querySelectorAll('button').forEach(b=>{
+  let t=b.textContent;
+  if(t.includes('نكتة')||t.includes('لغز')
+    ||t.includes('شطرنج')||t.includes('دومينو'))
+    b.style.display='none';
+});
+const _doActionGames=doAction;
+doAction=function(t){
+  if(/شطرنج|دومينو|نكتة|لغز/.test(t)&&!t.startsWith('تنبيه داخلي')){
+    status.textContent='الألعاب اتلغت';
+    return 1;
+  }
+  return _doActionGames(t);
+};
+// ===== نهاية إلغاء الألعاب =====// ===== تطوير نفسه بإذنك =====
+let pendingSelf=null;
+function selfCode(){try{return JSON.parse(localStorage.getItem('jarvisSelfCode'))||[]}catch(e){return[]}}
+function runSelf(){
+  selfCode().forEach(x=>{
+    try{eval(x.code)}catch(e){status.textContent='إضافة '+x.desc+' فيها غلطة: '+e.message}
+  });
+}
+runSelf();
+async function writeSelfCode(desc){
+  let key=localStorage.getItem('geminiKey');
+  if(!key){status.textContent='مفيش مفتاح Gemini محفوظ';return}
+  status.textContent='بيكتب كود: '+desc;
+  let prompt='اكتب كود جافاسكريبت صغير يشتغل جوه صفحة مساعد صوتي موجودة أصلًا. '
+    +'المتغيرات الجاهزة: status لعرض رسالة، drawer الدرج، actBtn(نص,دالة) لعمل زرار في الدرج، '
+    +'sendText(نص) لبعت كلام للمساعد، doAction(نص) لتنفيذ أوامر التليفون ويرجع 1 لو نفذ. '
+    +'لو الإضافة أمر صوتي، غلف doAction كده: const _old=doAction; doAction=function(t){...; return _old(t)}. '
+    +'ممنوع: مسح localStorage، جلب مفاتيح، فتح روابط من غير طلب المستخدم، أي كود بره المطلوب. '
+    +'رد بالكود بس من غير شرح ومن غير علامات كود. المطلوب: '+desc;
+  try{
+    let r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+key,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+    });
+    let j=await r.json();
+    let code=j.candidates[0].content.parts.map(p=>p.text||'').join('')
+      .replace(/```(javascript|js)?/g,'').trim();
+    if(!code)throw new Error('مفيش كود');
+    pendingSelf={desc:desc,code:code};
+    let d=document.createElement('div');
+    d.className='msg jarvis';d.style.whiteSpace='pre-wrap';d.style.direction='ltr';
+    d.textContent=code;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
+    status.textContent='كتب كود '+desc+'، قولي وافق أنفذه ولا ارفض';
+    sendText('تنبيه داخلي: كتبت كود إضافة '+desc+' وعرضته في الشات. اسألني بصوتك أوافق أنفذها ولا أرفض، من غير ما تذكر التنبيه');
+  }catch(e){status.textContent='معرفش يكتب الكود: '+e.message}
+}
+const _doActionSelf=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionSelf(t);
+  let m;
+  if(pendingSelf&&/^(وافق|موافق|نفذ|تمام نفذ)/.test(t.trim())){
+    let list=selfCode();list.push(pendingSelf);
+    localStorage.setItem('jarvisSelfCode',JSON.stringify(list));
+    let desc=pendingSelf.desc;pendingSelf=null;
+    try{eval(list[list.length-1].code)}catch(e){}
+    status.textContent='اتنفذت إضافة '+desc+'، اعمل تحديث عشان تتثبت';
+    return 1;
+  }
+  if(pendingSelf&&/^(ارفض|رفض|لا|الغي)/.test(t.trim())){
+    status.textContent='اترفضت إضافة '+pendingSelf.desc;
+    pendingSelf=null;return 1;
+  }
+  if(m=t.match(/(?:ضيف لنفسك|عدل نفسك|طور نفسك|ضيف عندك)\s+(.+)/)){
+    if(loadO('jarvisOwner')&&!(speaker&&speaker.owner)){
+      status.textContent='تطويره صلاحية صاحب الجهاز بس';return 1;
+    }
+    writeSelfCode(m[1].trim());
+    return 1;
+  }
+  if(/ايه اضافاتك|إيه إضافاتك|اضافاتك ايه/.test(t)){
+    let list=selfCode();
+    status.textContent=list.length?'إضافاتي: '+list.map((x,i)=>(i+1)+' '+x.desc).join('، '):'معنديش إضافات لسه';
+    return 1;
+  }
+  if(/الغي اخر اضافة|احذف اخر اضافة/.test(t)){
+    let list=selfCode();let x=list.pop();
+    localStorage.setItem('jarvisSelfCode',JSON.stringify(list));
+    status.textContent=x?'لغيت إضافة '+x.desc+'، اعمل تحديث':'معنديش إضافات ألغيها';
+    return 1;
+  }
+  return _doActionSelf(t);
+};
+// ===== نهاية تطوير نفسه بإذنك =====</script></body></html>
