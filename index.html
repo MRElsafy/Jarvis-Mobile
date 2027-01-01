@@ -1332,4 +1332,44 @@ doAction=function(t){
   return _doActionCode(t);
 };
 setTimeout(()=>sendText('تنبيه داخلي دائم: انت تقدر تعدل في الكود بتاعك وتضيف أدوات وتربط حسابات، ده شغل الصفحة اللي انت فيها وبيتكتب كود ويتعرض على صاحبك يوافق أو يرفض. متقولش مقدرش أعدل ولا صلاحياتي محدودة، قول هكتب الكود واعرضه عليك. من غير ما تذكر التنبيه'),3500);
-// ===== نهاية لقط أوامر تعديل الكود والحسابات =====</script></body></html>
+// ===== نهاية لقط أوامر تعديل الكود والحسابات =====// ===== إصلاح كتابة الكود وتجربة كذا موديل =====
+async function askGeminiText(prompt){
+  let key=localStorage.getItem('geminiKey');
+  let models=['gemini-2.5-flash','gemini-2.0-flash','gemini-1.5-flash','gemini-2.5-flash-lite'];
+  let lastErr='';
+  for(let model of models){
+    try{
+      let r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+key,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+      });
+      let j=await r.json();
+      if(j.error){lastErr=model+': '+j.error.message;continue}
+      let text=(j.candidates&&j.candidates[0]&&j.candidates[0].content
+        ?j.candidates[0].content.parts.map(p=>p.text||'').join(''):'').trim();
+      if(text)return text;
+      lastErr=model+': رد فاضي';
+    }catch(e){lastErr=model+': '+e.message}
+  }
+  throw new Error(lastErr);
+}
+writeSelfCode=async function(desc){
+  if(!localStorage.getItem('geminiKey')){status.textContent='مفيش مفتاح Gemini محفوظ';return}
+  status.textContent='بيكتب كود: '+desc;
+  let prompt='اكتب كود جافاسكريبت صغير يشتغل جوه صفحة مساعد صوتي موجودة. '
+    +'عناصر الواجهة: cam الكاميرا، orb الدايرة، chat الشات، status الحالة، buttons الأزرار، stats. '
+    +'جاهز: drawer الدرج، actBtn(نص,دالة)، sendText(نص)، doAction(نص)، readAnyFile(ملف)، ws. '
+    +'أمر صوتي يبقى بتغليف doAction. تعديل شكل بتغيير style. '
+    +'ربط حسابات يكون بأزرار تفتح الموقع وتطلب من المستخدم يسجل دخوله بنفسه، ممنوع طلب كلمة سر. '
+    +'ممنوع مسح localStorage أو جلب مفاتيح. رد بالكود بس من غير شرح. المطلوب: '+desc;
+  try{
+    let code=(await askGeminiText(prompt)).replace(/```(javascript|js)?/g,'').trim();
+    pendingSelf={desc:desc,code:code};
+    let d=document.createElement('div');
+    d.className='msg jarvis';d.style.whiteSpace='pre-wrap';d.style.direction='ltr';
+    d.textContent=code;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
+    status.textContent='كتب كود '+desc+'، قولي وافق أنفذه ولا ارفض';
+    sendText('تنبيه داخلي: كتبت كود إضافة '+desc+' وعرضته في الشات. اسألني بصوتك أوافق أنفذها ولا أرفض، من غير ما تذكر التنبيه');
+  }catch(e){status.textContent='معرفش يكتب الكود: '+e.message}
+};
+// ===== نهاية إصلاح كتابة الكود =====</script></body></html>
