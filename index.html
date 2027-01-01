@@ -2271,4 +2271,15 @@ doAction=function(t){
   if(/استرجع النسخة القديمة|رجع النسخة القديمة/.test(t)){restoreBackup();return 1}
   return _doActionSelf(t);
 };
-// ===== نهاية محرك تعديل نفسه =====</script></body></html>
+// ===== نهاية محرك تعديل نفسه =====// ===== فتح نضيف =====
+let oldChatEls=[...document.querySelectorAll(
+  '#chat,#history,#messages,#log,#draft,#conversation,.chat,.history,.messages,.log,.draft'
+)].filter(function(el){return !el.querySelector('input,textarea')});
+oldChatEls.forEach(function(el){el.style.display='none'});
+let chatShown=false;
+actBtn('🗂 المحادثات القديمة',function(){
+  chatShown=!chatShown;
+  oldChatEls.forEach(function(el){el.style.display=chatShown?'':'none'});
+  status.textContent=chatShown?'دي المحادثات القديمة':'اتقفلت، الواجهة نضيفة';
+});
+// ===== نهاية فتح نضيف =====</script></body></html>
