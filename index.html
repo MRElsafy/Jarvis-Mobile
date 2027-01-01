@@ -1088,4 +1088,232 @@ doAction=function(t){
   }
   return _doActionSelf(t);
 };
-// ===== نهاية تطوير نفسه بإذنك =====</script></body></html>
+// ===== نهاية تطوير نفسه بإذنك =====// ===== مراجعة نفسه تحت رقابتك =====
+let pendingProposals=null;
+async function reviewSelf(){
+  let key=localStorage.getItem('geminiKey');
+  if(!key){status.textContent='مفيش مفتاح Gemini محفوظ';return}
+  status.textContent='بيراجع نفسه...';
+  let info='أخطاء اتعلمها: '+load('jarvisLessons').join('، ')
+    +'. ذاكرته: '+load('jarvisMemory').join('، ')
+    +'. إضافاته الحالية: '+selfCode().map(x=>x.desc).join('، ');
+  let prompt='انت مساعد صوتي بيراجع نفسه تحت رقابة صاحبه. دي حالتك: '+info
+    +'. اقترح ٣ تطويرات صغيرة عملية تقدر تنفذها بكود جافاسكريبت في صفحتك، '
+    +'كل اقتراح في سطر مرقم 1 2 3 وبجملة مصرية قصيرة، من غير شرح زيادة.';
+  try{
+    let r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+key,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+    });
+    let j=await r.json();
+    let text=j.candidates[0].content.parts.map(p=>p.text||'').join('').trim();
+    pendingProposals=text.split('\n').map(s=>s.replace(/^\s*[123][.\-)]\s*/,'').trim()).filter(Boolean).slice(0,3);
+    let d=document.createElement('div');
+    d.className='msg jarvis';d.style.whiteSpace='pre-wrap';
+    d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
+    status.textContent='اقترح ٣ تطويرات، قولي رقم اللي أعمله أو ارفض';
+    sendText('تنبيه داخلي: راجعت نفسي واقترحت: '+text+' اعرضهم عليا بصوتك واسألني أختار رقم كام، من غير ما تذكر التنبيه');
+  }catch(e){status.textContent='معرفش يراجع نفسه: '+e.message}
+}
+const _doActionReview=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionReview(t);
+  if(/راجع نفسك|طور نفسك ازاي|اقترح تطوير/.test(t)){
+    if(loadO('jarvisOwner')&&!(speaker&&speaker.owner)){
+      status.textContent='مراجعته صلاحية صاحب الجهاز بس';return 1;
+    }
+    reviewSelf();return 1;
+  }
+  if(pendingProposals){
+    let n=parseInt((t.match(/[123١٢٣]/)||[])[0]);
+    if(n>=1&&n<=3&&pendingProposals[n-1]){
+      let desc=pendingProposals[n-1];pendingProposals=null;
+      writeSelfCode(desc);return 1;
+    }
+    if(/ارفض|لا|الغي/.test(t)){
+      pendingProposals=null;
+      status.textContent='اترفضت الاقتراحات كلها';return 1;
+    }
+  }
+  return _doActionReview(t);
+};
+// ===== نهاية مراجعة نفسه تحت رقابتك =====// ===== تعديل شكله بالأمر وتعليمه واجهته =====
+let uiState=loadO('jarvisUI')||{};
+function applyUI(){
+  let camEl=$('cam'),orbEl=$('orb');
+  if(uiState.camHide)camEl.style.display='none';else camEl.style.display='';
+  if(uiState.camSize){camEl.style.width=uiState.camSize+'px';camEl.style.height=(uiState.camSize*.75)+'px'}
+  if(uiState.orbSize){orbEl.style.width=uiState.orbSize+'px';orbEl.style.height=uiState.orbSize+'px'}
+  camEl.style.transform='translate('+(uiState.camX||0)+'px,'+(uiState.camY||0)+'px)';
+  if(uiState.btnHide)$('buttons').style.display='none';else $('buttons').style.display='';
+  if(uiState.chatHide)chat.style.display='none';else chat.style.display='';
+}
+function saveUI(){save('jarvisUI',uiState);applyUI()}
+applyUI();
+const _doActionUI=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionUI(t);
+  let done=msg=>{saveUI();status.textContent=msg;return 1};
+  if(/اخفي الكاميرا/.test(t)){uiState.camHide=1;return done('خفيت الكاميرا')}
+  if(/اظهر الكاميرا|رجع الكاميرا/.test(t)){uiState.camHide=0;return done('رجعت الكاميرا')}
+  if(/كبر الكاميرا/.test(t)){uiState.camSize=(uiState.camSize||150)+40;return done('كبرت الكاميرا')}
+  if(/صغر الكاميرا/.test(t)){uiState.camSize=Math.max(70,(uiState.camSize||150)-40);return done('صغرت الكاميرا')}
+  if(/حرك الكاميرا يمين/.test(t)){uiState.camX=(uiState.camX||0)+30;return done('حركتها يمين')}
+  if(/حرك الكاميرا شمال/.test(t)){uiState.camX=(uiState.camX||0)-30;return done('حركتها شمال')}
+  if(/حرك الكاميرا فوق/.test(t)){uiState.camY=(uiState.camY||0)-30;return done('حركتها فوق')}
+  if(/حرك الكاميرا تحت/.test(t)){uiState.camY=(uiState.camY||0)+30;return done('حركتها تحت')}
+  if(/كبر الدايرة|كبر الدائرة/.test(t)){uiState.orbSize=(uiState.orbSize||130)+30;return done('كبرت الدايرة')}
+  if(/صغر الدايرة|صغر الدائرة/.test(t)){uiState.orbSize=Math.max(60,(uiState.orbSize||130)-30);return done('صغرت الدايرة')}
+  if(/اخفي الازرار|اخفي الأزرار/.test(t)){uiState.btnHide=1;return done('خفيت الأزرار')}
+  if(/اظهر الازرار|اظهر الأزرار/.test(t)){uiState.btnHide=0;return done('رجعت الأزرار')}
+  if(/اخفي الشات/.test(t)){uiState.chatHide=1;return done('خفيت الشات')}
+  if(/اظهر الشات/.test(t)){uiState.chatHide=0;return done('رجعت الشات')}
+  if(/رجع الشكل|الشكل الاصلي|الشكل الأصلي/.test(t)){
+    uiState={};saveUI();
+    $('cam').style.cssText='';$('orb').style.cssText='';
+    status.textContent='رجعت الشكل الأصلي';return 1;
+  }
+  return _doActionUI(t);
+};
+// تعليمه عناصر واجهته وقراءة الملفات
+const _writeSelfCode=writeSelfCode;
+writeSelfCode=async function(desc){
+  let key=localStorage.getItem('geminiKey');
+  if(!key){status.textContent='مفيش مفتاح Gemini محفوظ';return}
+  status.textContent='بيكتب كود: '+desc;
+  let prompt='اكتب كود جافاسكريبت صغير يشتغل جوه صفحة مساعد صوتي موجودة. '
+    +'عناصر الواجهة بالآي دي: cam الكاميرا، orb الدايرة، chat الشات، status الحالة، '
+    +'buttons الأزرار اللي تحت، stats الساعة والجو والشحن، top اللي شايل الدايرة والكاميرا. '
+    +'متغيرات جاهزة: drawer الدرج، actBtn(نص,دالة) زرار في الدرج، sendText(نص)، '
+    +'doAction(نص) أوامر التليفون، readAnyFile(ملف) قراءة ملفات، ws اتصال المساعد. '
+    +'تعديل الشكل يكون بتغيير style العنصر. '
+    +'لتعلم صيغة ملف جديدة زي mp3 أو mp4: غلف readAnyFile، ولو الصيغة مطلوبة ابعت الملف للمساعد كده: '
+    +'let r=new FileReader();r.onload=()=>ws.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{inlineData:{mimeType:f.type,data:r.result.split(",")[1]}},{text:"اسمع أو شوف الملف ده وقولي فيه إيه"}]} ],turnComplete:true}}));r.readAsDataURL(f). '
+    +'لو الإضافة أمر صوتي غلف doAction: const _old=doAction; doAction=function(t){...;return _old(t)}. '
+    +'ممنوع مسح localStorage أو جلب مفاتيح أو روابط من غير طلب. '
+    +'رد بالكود بس من غير شرح. المطلوب: '+desc;
+  try{
+    let r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key='+key,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+    });
+    let j=await r.json();
+    let code=j.candidates[0].content.parts.map(p=>p.text||'').join('')
+      .replace(/```(javascript|js)?/g,'').trim();
+    if(!code)throw new Error('مفيش كود');
+    pendingSelf={desc:desc,code:code};
+    let d=document.createElement('div');
+    d.className='msg jarvis';d.style.whiteSpace='pre-wrap';d.style.direction='ltr';
+    d.textContent=code;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
+    status.textContent='كتب كود '+desc+'، قولي وافق أنفذه ولا ارفض';
+    sendText('تنبيه داخلي: كتبت كود إضافة '+desc+' وعرضته في الشات. اسألني بصوتك أوافق أنفذها ولا أرفض، من غير ما تذكر التنبيه');
+  }catch(e){status.textContent='معرفش يكتب الكود: '+e.message}
+};
+// ===== نهاية تعديل شكله بالأمر =====// ===== أي تعديل على نفسه يكتبه هو =====
+const _doActionAny=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionAny(t);
+  let modify=/(عدل|غير|ضيف|زود|شيل|احذف|طور|اتعلم|ظبط|اعمل)/.test(t);
+  let self=/(نفسك|عندك|واجهتك|شكلك|صفحتك|الدرج|زرار|الكاميرا|الدايرة|الشات|الأزرار|الازرار)/.test(t);
+  if(modify&&self&&!pendingSelf){
+    if(loadO('jarvisOwner')&&!(speaker&&speaker.owner)){
+      status.textContent='تعديله صلاحية صاحب الجهاز بس';return 1;
+    }
+    writeSelfCode(t.trim());
+    return 1;
+  }
+  return _doActionAny(t);
+};
+// ===== نهاية أي تعديل على نفسه يكتبه هو =====// ===== نسخة احتياطية وطلب صلاحية بدل الرفض =====
+function makeBackup(why){
+  let snap={time:new Date().toLocaleString('ar-EG'),why:why||'يدوي',
+    selfCode:selfCode(),ui:loadO('jarvisUI')||{},
+    memory:load('jarvisMemory'),lessons:load('jarvisLessons')};
+  save('jarvisBackup',snap);
+  return snap;
+}
+function restoreBackup(){
+  let b=loadO('jarvisBackup');
+  if(!b){status.textContent='مفيش نسخة احتياطية محفوظة';return}
+  save('jarvisSelfCode',b.selfCode);
+  save('jarvisUI',b.ui);
+  save('jarvisMemory',b.memory);
+  save('jarvisLessons',b.lessons);
+  status.textContent='رجعت لنسخة '+b.time+'، اعمل تحديث';
+}
+async function askPermission(name){
+  try{
+    if(/كاميرا/.test(name))await navigator.mediaDevices.getUserMedia({video:true});
+    else if(/مايك|ميكروفون|صوت/.test(name))await navigator.mediaDevices.getUserMedia({audio:true});
+    else if(/موقع/.test(name))await new Promise((res,rej)=>navigator.geolocation.getCurrentPosition(res,rej));
+    else if(/اشعار|إشعار/.test(name))await Notification.requestPermission();
+    else if(/حافظة|نسخ/.test(name))await navigator.clipboard.readText();
+    else{status.textContent='صلاحية ايه بالظبط؟ كاميرا ولا مايك ولا موقع ولا اشعارات';return}
+    status.textContent='تمام، صلاحية '+name+' بقت معايا';
+    sendText('تنبيه داخلي: طلبت صلاحية '+name+' وصاحبي وافق، كمل اللي كنت هتعمله من غير ما تذكر التنبيه');
+  }catch(e){
+    status.textContent='صلاحية '+name+' اترفضت أو مش متاحة';
+  }
+}
+const _doActionBackup=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionBackup(t);
+  if(pendingSelf&&/^(وافق|موافق|نفذ)/.test(t.trim()))
+    makeBackup('قبل إضافة '+pendingSelf.desc);
+  if(/احفظ نسخة|اعمل نسخة|نسخة احتياطية|احفظ ملفاتك/.test(t)){
+    let b=makeBackup('يدوي');
+    status.textContent='حفظت نسخة سليمة '+b.time;
+    return 1;
+  }
+  if(/ارجع للنسخة|استرجع النسخة|رجع النسخة|التعديل فشل|بوظت/.test(t)){
+    restoreBackup();return 1;
+  }
+  let m=t.match(/اطلب صلاحية\s+(.+)/);
+  if(m){askPermission(m[1].trim());return 1}
+  return _doActionBackup(t);
+};
+// تعليمه ميقولش معنديش صلاحية
+setTimeout(()=>sendText('تنبيه داخلي دائم: لو احتجت صلاحية كاميرا أو مايك أو موقع أو اشعارات أو حافظة، متقولش معنديش صلاحية ومتقفلش الموضوع، قول هطلبها منك دلوقتي واطلبها فعلا بقولك اطلب صلاحية كذا. ولو تعديل فشل قول ارجع للنسخة. من غير ما تذكر التنبيه'),3000);
+// ===== نهاية نسخة احتياطية وطلب صلاحية =====// ===== الأوامر من صاحب الجهاز بس =====
+let guestApproved=0;
+const _doActionGate=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionGate(t);
+  let ownerKnown=!!loadO('jarvisOwner');
+  let isOwner=!ownerKnown||(speaker&&speaker.owner);
+  if(isOwner&&/رد عليه|اتفاعل معاه|كلمه عادي|رد عليها/.test(t)){
+    guestApproved=1;
+    status.textContent='تمام، هرد عليه لحد ما تقولي وقف';
+    sendText('تنبيه داخلي: صاحبي وافق أرد على اللي بيكلمني، رد عليه عادي من غير ما تذكر التنبيه');
+    return 1;
+  }
+  if(isOwner&&/متردش عليه|ما تردش|وقف الكلام معاه|متكلموش/.test(t)){
+    guestApproved=0;
+    status.textContent='تمام، مش هرد على حد غريب';
+    sendText('تنبيه داخلي: صاحبي قال مردش على حد غريب، اسكت تماما لحد ما يقولي رد، من غير ما تذكر التنبيه');
+    return 1;
+  }
+  if(ownerKnown&&speaker&&!speaker.owner&&!guestApproved){
+    status.textContent=(speaker.name||'حد غريب')+' بيكلمك، وساكت لحد ما تقولي رد عليه';
+    sendText('تنبيه داخلي: اللي بيكلم دلوقتي مش صاحبي ومعنديش إذن أرد. اسكت تماما، متردش ومتسألش، لحد ما صاحبي يقولي رد عليه. من غير ما تذكر التنبيه');
+    return 1;
+  }
+  return _doActionGate(t);
+};
+// مراجعة أخطائه وحساباته الموصولة
+const _doActionAudit=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionAudit(t);
+  if(/راجع اخطائك|راجع أخطائك|اتعلمت ايه|راجع حساباتك/.test(t)){
+    let lessons=load('jarvisLessons');
+    let accounts=Object.keys(localStorage).filter(k=>/token|key|account/i.test(k));
+    status.textContent='أخطاء اتعلمتها: '+(lessons.length?lessons.join('، '):'مفيش')
+      +' | حسابات موصولة: '+(accounts.length?accounts.join('، '):'مفيش لسه');
+    sendText('تنبيه داخلي: دي مراجعتي، أخطاء اتعلمتها: '+(lessons.join('، ')||'مفيش')
+      +' وحسابات موصولة: '+(accounts.join('، ')||'مفيش لسه')
+      +' اعرضها عليا بصوتك وقولي هتتجنب الأخطاء دي ازاي، من غير ما تذكر التنبيه');
+    return 1;
+  }
+  return _doActionAudit(t);
+};
+// ===== نهاية الأوامر من صاحب الجهاز بس =====</script></body></html>
