@@ -863,4 +863,130 @@ bContacts.onclick=async()=>{
   }catch(e){status.textContent='لغيت اختيار جهات الاتصال'}
 };
 (oldBtn?oldBtn.parentElement:document.body).appendChild(bContacts);
-// ===== نهاية جهات الاتصال بأرقامها وشبكاتها =====</script></body></html>
+// ===== نهاية جهات الاتصال بأرقامها وشبكاتها =====// ===== التعديل النهائي: جهات اتصال واتصال وأوبر =====
+document.querySelectorAll('button').forEach(b=>{
+  let t=b.textContent;
+  if(t.includes('جهة اتصال')||t.includes('جهات الاتصال')
+    ||t.includes('أوبر')||t.includes('📞 اتصال'))
+    b.style.display='none';
+});
+function aliases(){try{return JSON.parse(localStorage.getItem('jarvisAliases'))||{}}catch(e){return{}}}
+function cleanName(s){return s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu,'').replace(/\s+/g,' ').trim()}
+findContact=function(name){
+  name=name.trim();
+  let a=aliases();if(a[name])name=a[name];
+  let c=contacts();
+  for(let k in c)
+    if(cleanName(name).includes(cleanName(k))||cleanName(k).includes(cleanName(name)))
+      return{name:k,phones:[].concat(c[k])};
+  let num=name.match(/[\d+]{8,}/);
+  return num?{name:num[0],phones:[num[0]]}:null;
+};
+function askMe(q){
+  status.textContent=q;
+  sendText('تنبيه داخلي: اسألني بصوتك بالعامية المصرية: '+q+' من غير ما تذكر التنبيه');
+}
+let pendingPhone2=null,pendingUber2=false;
+function choosePhone2(c,action){
+  if(c.phones.length==1){action(c.phones[0]);return}
+  pendingPhone2={c:c,action:action};
+  askMe(c.name+' له '+c.phones.length+' أرقام: '
+    +c.phones.map(p=>networkOf(p)).join(' ولا ')+'؟ أنهي شبكة؟');
+}
+function startUber2(dest){
+  status.textContent='بفتح أوبر على '+dest+'، اختار العربية والسعر وأكد';
+  navigator.geolocation.getCurrentPosition(pos=>{
+    openLink('https://m.uber.com/ul/?action=setPickup'
+      +'&pickup[latitude]='+pos.coords.latitude
+      +'&pickup[longitude]='+pos.coords.longitude
+      +'&dropoff[formatted_address]='+encodeURIComponent(dest));
+  },()=>{
+    openLink('https://m.uber.com/ul/?action=setPickup&pickup=my_location'
+      +'&dropoff[formatted_address]='+encodeURIComponent(dest));
+  },{timeout:5000});
+}
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return 0;
+  let m;
+  if(pendingPhone2){
+    let c=pendingPhone2.c,action=pendingPhone2.action;
+    let phone=c.phones.find(p=>t.includes(networkOf(p).split(' ')[0]))
+      ||c.phones[parseInt((t.match(/\d+/)||[])[0])-1];
+    if(phone){pendingPhone2=null;action(phone);return 1}
+    askMe('قولي الشبكة: '+c.phones.map(p=>networkOf(p)).join(' ولا '));
+    return 1;
+  }
+  if(pendingUber2){pendingUber2=false;startUber2(t.trim());return 1}
+  if(m=t.match(/(.+?)\s+يعني\s+(.+)/)&&findContact(m[2].trim())){
+    let a=aliases();a[m[1].trim()]=m[2].trim();
+    localStorage.setItem('jarvisAliases',JSON.stringify(a));
+    status.textContent='حفظتها، '+m[1].trim()+' يعني '+m[2].trim();
+    return 1;
+  }
+  if(m=t.match(/(?:اتصل|كلم|رن على)\s+(.+)/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='مش لاقي '+m[1]+'، اختاره من زرار جهات الاتصال في الدرج';return 1}
+    choosePhone2(c,phone=>{
+      status.textContent='بتصل بـ '+c.name+' على '+networkOf(phone)+'، اختار الشريحة من شاشة الاتصال';
+      openLink('tel:'+phone);
+    });
+    return 1;
+  }
+  if(m=t.match(/واتساب\s+(?:ل|لـ)?(.+?)(?:\s+وقول[هة]?\s+(.+))?$/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='مش لاقي '+m[1];return 1}
+    choosePhone2(c,p=>{
+      let phone=p.replace(/\D/g,'');
+      if(phone.startsWith('0'))phone='20'+phone.slice(1);
+      openLink('https://wa.me/'+phone+(m[2]?'?text='+encodeURIComponent(m[2]):''));
+      status.textContent='فتحت واتساب '+c.name+(m[2]?' وكتبت الرسالة، دوس إرسال':'');
+    });
+    return 1;
+  }
+  if(/(?:اوبر|أوبر|تاكسي)/.test(t)){
+    let dest=(t.match(/(?:على|إلى|الى|ل)\s+(.+)/)||[])[1];
+    if(dest)startUber2(dest.trim());
+    else{pendingUber2=true;askMe('رايح فين؟')}
+    return 1;
+  }
+  if(m=t.match(/(?:وديني|خرائط|الطريق)\s+(?:على|إلى|الى|ل)?\s*(.+)/)){
+    openLink('https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(m[1].trim()));
+    status.textContent='فتحت الخرائط على '+m[1].trim();
+    return 1;
+  }
+  if(m=t.match(/رسالة\s+(?:ل|لـ)?(.+?)(?:\s+وقول[هة]?\s+(.+))?$/)){
+    let c=findContact(m[1].trim());
+    if(!c){status.textContent='معرفش رقم '+m[1];return 1}
+    choosePhone2(c,phone=>{
+      openLink('sms:'+phone+(m[2]?'?body='+encodeURIComponent(m[2]):''));
+      status.textContent='جهزت الرسالة لـ '+c.name+'، دوس إرسال';
+    });
+    return 1;
+  }
+  return 0;
+};
+saveContacts=function(list){
+  let c=contacts(),n=0;
+  list.forEach(x=>{
+    if(!x.name||!x.phones||!x.phones.length)return;
+    let name=x.name.trim();
+    c[name]=[...new Set([...(c[name]?[].concat(c[name]):[]),...x.phones.map(p=>p.trim())])];
+    n++;
+  });
+  localStorage.setItem('jarvisContacts',JSON.stringify(c));
+  status.textContent='اتحفظ '+n+' اسم بكل أرقامهم، قولي كلم مين';
+  sendText('تنبيه داخلي: استوردت '+n+' جهة اتصال بكل أرقامهم وشبكاتهم. قولي تمام بجملة قصيرة من غير ما تذكر التنبيه');
+};
+actBtn('📇 جهات الاتصال',async()=>{
+  if(!navigator.contacts||!navigator.contacts.select){
+    status.textContent='المتصفح ده مش بيدعم فتح جهات الاتصال، افتحني من كروم';
+    return;
+  }
+  try{
+    let picked=await navigator.contacts.select(['name','tel'],{multiple:true});
+    if(picked.length)saveContacts(picked.map(p=>({
+      name:p.name&&p.name[0],phones:p.tel||[]
+    })));
+  }catch(e){status.textContent='لغيت اختيار جهات الاتصال'}
+});
+// ===== نهاية التعديل النهائي =====</script></body></html>
