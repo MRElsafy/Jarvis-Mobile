@@ -1965,7 +1965,7 @@ async function applyEdit(){
       let m=p.match(/^\/\/ ===== (.+?) =====/);
       return !(m&&m[1]===pendingEdit.title);
     });
-    let src=kept.join('').replace('</script>',pendingEdit.code+'\n</script>');
+    let src=kept.join('').replace('<\/script>',pendingEdit.code+'\n<\/script>');
     await ghCommit(cfg,file,src,'إضافة أداة: '+pendingEdit.title);
     status.textContent='اترفع تعديل '+pendingEdit.title+'، حدث الصفحة بعد دقيقة وهيظهر';
     pendingEdit=null;
