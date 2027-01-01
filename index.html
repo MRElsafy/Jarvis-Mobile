@@ -1579,4 +1579,205 @@ githubUpload=async function(){
   }
   return _githubUpload();
 };
-// ===== نهاية أي إدخال يتحفظ =====</script></body></html>
+// ===== نهاية أي إدخال يتحفظ =====// ===== اللي يقدر يعمله في الحسابات دلوقتي =====
+function showDraft(title,text){
+  let d=document.createElement('div');
+  d.className='msg jarvis';d.style.whiteSpace='pre-wrap';
+  d.textContent=title+'\n'+text;
+  let b=document.createElement('button');
+  b.textContent='📋 نسخ';
+  b.onclick=()=>{navigator.clipboard.writeText(text);status.textContent='اتنسخ، الصقه في الحساب'};
+  d.appendChild(document.createElement('br'));d.appendChild(b);
+  chat.appendChild(d);chat.scrollTop=chat.scrollHeight;
+  sendText('تنبيه داخلي: جهزت مسودة '+title+': '+text+' اعرضها عليا بصوتك واسألني أعتمدها ولا أعدلها، من غير ما تذكر التنبيه');
+}
+async function makeDraft(kind,topic){
+  status.textContent='بيجهز '+kind+'...';
+  try{
+    let text=await askGeminiText('اكتب '+kind+' بالعامية المصرية، قصير وجذاب، من غير هاشتاجات كتير، ومتألفش معلومات. الموضوع: '+topic);
+    showDraft(kind,text);
+  }catch(e){status.textContent='معرفش يجهز: '+e.message}
+}
+const _doActionDrafts=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionDrafts(t);
+  let m;
+  if(m=t.match(/بلغني عن\s+(.+)/)){
+    let list=load('jarvisImportant');list.push(m[1].trim());
+    save('jarvisImportant',list);
+    status.textContent='هبلغك عن '+m[1].trim()+' بس من المهمين';
+    return 1;
+  }
+  if(/مين المهمين|الناس المهمة/.test(t)){
+    let list=load('jarvisImportant');
+    status.textContent=list.length?'المهمين: '+list.join('، '):'لسه محددتش حد مهم';
+    return 1;
+  }
+  if(m=t.match(/اكتب منشور عن\s+(.+)/)){makeDraft('منشور',m[1]);return 1}
+  if(m=t.match(/اكتب اعلان عن\s+(.+)|اكتب إعلان عن\s+(.+)/)){makeDraft('إعلان',m[1]||m[2]);return 1}
+  if(m=t.match(/رد على رسالة\s+(.+)/)){makeDraft('رد على رسالة',m[1]);return 1}
+  if(m=t.match(/جدد منشور\s+(.+)/)){makeDraft('تجديد منشور قديم',m[1]);return 1}
+  if(/راجع التفاعل|حلل التفاعل/.test(t)){
+    sendText('تنبيه داخلي: اسألني عن أرقام التفاعل والمشاهدات بتاعة آخر منشور أو إعلان، وبعد ما أقولهالك حللها وقولي طالعة ولا نازلة واقترح تعديل واحد واطلب إذني، ومتألفش أرقام. من غير ما تذكر التنبيه');
+    status.textContent='قوله أرقام التفاعل والمشاهدات';
+    return 1;
+  }
+  return _doActionDrafts(t);
+};
+// ===== نهاية اللي يقدر يعمله في الحسابات =====// ===== أداء المنشور =====
+function numAfter(t,words){
+  let m=t.match(new RegExp('(\\d+)\\s*(?:'+words+')'));
+  return m?parseInt(m[1]):0;
+}
+const _doActionStats=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionStats(t);
+  if(/اداء المنشور|أداء المنشور|المنشور جاب|المنشور عمل/.test(t)&&/\d/.test(t)){
+    let s={time:new Date().toLocaleString('ar-EG'),
+      likes:numAfter(t,'لايك|اعجاب|إعجاب'),
+      comments:numAfter(t,'تعليق|كومنت'),
+      shares:numAfter(t,'شير|مشاركة'),
+      views:numAfter(t,'مشاهدة|مشاهدات|وصول')};
+    let list=load('jarvisPostStats');
+    let prev=list[list.length-1];
+    list.push(s);save('jarvisPostStats',list.slice(-50));
+    let total=s.likes+s.comments+s.shares;
+    let rate=s.views?Math.round(total/s.views*1000)/10:0;
+    let cmp='';
+    if(prev){
+      let prevTotal=prev.likes+prev.comments+prev.shares;
+      cmp=total>prevTotal?' طالع عن اللي قبله بـ '+(total-prevTotal)
+        :total<prevTotal?' نازل عن اللي قبله بـ '+(prevTotal-total):' زي اللي قبله';
+    }
+    status.textContent='لايك '+s.likes+' تعليق '+s.comments+' شير '+s.shares
+      +' مشاهدة '+s.views+' تفاعل '+rate+'%'+cmp;
+    sendText('تنبيه داخلي: أداء المنشور لايك '+s.likes+' تعليق '+s.comments
+      +' شير '+s.shares+' مشاهدة '+s.views+' نسبة تفاعل '+rate+'%'+cmp
+      +'. حلله بصوتك وقولي ايه أقوى حاجة وايه أضعف حاجة واقترح تعديل واحد للمنشور الجاي واطلب إذني، من غير ما تذكر التنبيه');
+    return 1;
+  }
+  if(/حلل اداء|حلل أداء|شوف اداء المنشور|شوف أداء المنشور/.test(t)){
+    status.textContent='صور شاشة إحصائيات المنشور وارفعها من زرار الرفع';
+    $('fileIn').click();
+    return 1;
+  }
+  return _doActionStats(t);
+};
+actBtn('📈 تحليل أداء منشور',()=>doAction('حلل أداء المنشور'));
+setTimeout(()=>sendText('تنبيه داخلي دائم: لو رفعلي صورة إحصائيات منشور، اقرا اللايكات والتعليقات والشير والمشاهدات منها وحلل الأداء وقولي طالع ولا نازل واقترح تعديل، ولو رقم مش باين قولي مش باين ومتألفوش. من غير ما تذكر التنبيه'),4500);
+// ===== نهاية أداء المنشور =====// ===== مراقبة منشور له أولوية =====
+let watchedPost=loadO('jarvisWatchedPost');
+async function watchPost(){
+  let link=await askSaved('الصق رابط المنشور اللي عايز أراقبه','postlink');
+  if(!link)return;
+  watchedPost={link:link,history:[],since:new Date().toLocaleString('ar-EG')};
+  save('jarvisWatchedPost',watchedPost);
+  status.textContent='براقب المنشور، هفكرك تفحصه كل ساعة';
+  window.open(link,'_blank');
+}
+const _doActionWatch=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionWatch(t);
+  if(/راقب المنشور|تابع المنشور ده|خلي عينك على المنشور/.test(t)){watchPost();return 1}
+  if(/وقف مراقبة|بطل تراقب/.test(t)){
+    watchedPost=null;localStorage.removeItem('jarvisWatchedPost');
+    status.textContent='وقفت مراقبة المنشور';return 1;
+  }
+  if(watchedPost&&/تحديث المنشور|المنشور بقى|وصل المنشور/.test(t)&&/\d/.test(t)){
+    let s={time:new Date().toLocaleString('ar-EG'),
+      likes:numAfter(t,'لايك|اعجاب|إعجاب'),
+      comments:numAfter(t,'تعليق|كومنت'),
+      shares:numAfter(t,'شير|مشاركة'),
+      views:numAfter(t,'مشاهدة|مشاهدات|وصول')};
+    let prev=watchedPost.history[watchedPost.history.length-1];
+    watchedPost.history.push(s);
+    save('jarvisWatchedPost',watchedPost);
+    let growth=prev?(s.likes-prev.likes)+' لايك و'+(s.views-prev.views)+' مشاهدة من آخر فحص':'أول فحص';
+    status.textContent='المنشور: '+growth;
+    sendText('تنبيه داخلي: تحديث المنشور المراقب لايك '+s.likes+' تعليق '+s.comments
+      +' شير '+s.shares+' مشاهدة '+s.views+'، والنمو '+growth
+      +'. قولي بصوتك بيزيد ولا وقف، واقترح تحسين واحد لو وقف، واطلب إذني قبل أي تعديل، من غير ما تذكر التنبيه');
+    return 1;
+  }
+  return _doActionWatch(t);
+};
+actBtn('👁️ مراقبة منشور',watchPost);
+setInterval(()=>{
+  if(watchedPost)notifyMe('فحص المنشور المراقب','افتحه وقولي أرقامه أو صور إحصائياته');
+},3600000);
+// ===== نهاية مراقبة منشور =====// ===== مراقبة أي منشور وابتكار تسويق =====
+async function watchAny(platform){
+  let link=await askSaved('الصق رابط المنشور على '+platform,'watch-'+platform);
+  if(!link)return;
+  let list=load('jarvisWatchList');
+  list.push({platform:platform,link:link,history:[],
+    since:new Date().toLocaleString('ar-EG')});
+  save('jarvisWatchList',list);
+  status.textContent='براقب منشور على '+platform+'، والمراقبين دلوقتي '+list.length;
+}
+const _doActionWatchAll=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionWatchAll(t);
+  let m=t.match(/راقب منشور على\s+(فيسبوك|انستجرام|تيك توك|يوتيوب|لينكدإن|واتساب|تيليجرام)/);
+  if(m){watchAny(m[1]);return 1}
+  if(/مين المراقبين|المنشورات المراقبة|بتراقب ايه/.test(t)){
+    let list=load('jarvisWatchList');
+    status.textContent=list.length?'براقب: '+list.map((x,i)=>(i+1)+' '+x.platform).join('، '):'مش براقب حاجة لسه';
+    return 1;
+  }
+  if(m=t.match(/(?:ابتكر تسويق|خطة تسويق|سوق ل|سوّق ل)\s*(.+)/)){
+    status.textContent='بيبتكر خطة تسويق...';
+    askGeminiText('ابتكر خطة تسويق عملية بالعامية المصرية: ٣ أفكار فيديو، ٣ أفكار منشورات، طريقة تعليقات تجيب تفاعل من غير سبام، ومواعيد نشر. الموضوع: '+m[1])
+      .then(text=>showDraft('خطة تسويق',text))
+      .catch(e=>status.textContent='معرفش يبتكر: '+e.message);
+    return 1;
+  }
+  if(m=t.match(/افكار فيديو عن\s+(.+)|أفكار فيديو عن\s+(.+)/)){
+    makeDraft('أفكار فيديو قصيرة بسكريبت أول ٣ ثواني',m[1]||m[2]);
+    return 1;
+  }
+  return _doActionWatchAll(t);
+};
+setInterval(()=>{
+  let list=load('jarvisWatchList');
+  if(list.length)notifyMe('فحص المنشورات المراقبة',
+    'عندك '+list.length+' منشور مراقب، افحصهم وقولي أرقامهم');
+},3600000);
+// ===== نهاية مراقبة أي منشور وابتكار تسويق =====// ===== إنشاء ونشر منشوره ومتابعته =====
+let pendingPublish=null;
+async function createPublish(topic,platform){
+  status.textContent='بيكتب المنشور...';
+  try{
+    let text=await askGeminiText('اكتب منشور '+platform+' بالعامية المصرية، جذاب وقصير، ومتألفش معلومات. الموضوع: '+topic);
+    pendingPublish={text:text,platform:platform,topic:topic};
+    showDraft('منشور جاهز للنشر على '+platform+'، قولي انشره أو عدل',text);
+  }catch(e){status.textContent='معرفش يكتب: '+e.message}
+}
+const _doActionPublish=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionPublish(t);
+  let m=t.match(/انشر منشور عن\s+(.+?)(?:\s+على\s+(فيسبوك|انستجرام|تيك توك|يوتيوب|لينكدإن))?$/);
+  if(m){createPublish(m[1],m[2]||'فيسبوك');return 1}
+  if(pendingPublish&&/^(انشره|انشر|اعتمد)/.test(t.trim())){
+    let p=pendingPublish;pendingPublish=null;
+    navigator.clipboard.writeText(p.text);
+    let list=load('jarvisWatchList');
+    list.push({platform:p.platform,mine:1,topic:p.topic,text:p.text,
+      history:[],since:new Date().toLocaleString('ar-EG')});
+    save('jarvisWatchList',list);
+    let urls={'فيسبوك':'https://www.facebook.com','انستجرام':'https://www.instagram.com',
+      'تيك توك':'https://www.tiktok.com/upload','يوتيوب':'https://www.youtube.com/upload',
+      'لينكدإن':'https://www.linkedin.com/feed/'};
+    window.open(urls[p.platform]||urls['فيسبوك'],'_blank');
+    status.textContent='المنشور اتنسخ وفتحتلك '+p.platform+'، الصقه وانشر، وأنا بتابع أداءه من دلوقتي';
+    return 1;
+  }
+  if(pendingPublish&&/عدل|غير/.test(t)){
+    let topic=pendingPublish.topic,platform=pendingPublish.platform;
+    pendingPublish=null;
+    createPublish(topic+'، والتعديل: '+t,platform);
+    return 1;
+  }
+  return _doActionPublish(t);
+};
+// ===== نهاية إنشاء ونشر منشوره =====</script></body></html>
