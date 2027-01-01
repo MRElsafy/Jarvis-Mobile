@@ -1780,4 +1780,61 @@ doAction=function(t){
   }
   return _doActionPublish(t);
 };
-// ===== نهاية إنشاء ونشر منشوره =====</script></body></html>
+// ===== نهاية إنشاء ونشر منشوره =====// ===== إرسال واتساب بيزنس =====
+async function whatsCfg(){
+  let cfg=loadO('jarvisWhats')||{};
+  if(!cfg.phoneId){
+    cfg.phoneId=await askSaved('رقم تعريف رقم الواتساب Phone Number ID من ميتا','wa-id');
+    if(!cfg.phoneId)return null;
+    save('jarvisWhats',cfg);
+  }
+  if(!cfg.token){
+    cfg.token=await askSaved('مفتاح واتساب الدائم من ميتا','wa-token');
+    if(!cfg.token)return null;
+    save('jarvisWhats',cfg);
+  }
+  if(!cfg.myNumber){
+    cfg.myNumber=await askSaved('رقمك الشخصي اللي توصله التنبيهات بصيغة 2010xxxxxxxx','wa-my');
+    if(!cfg.myNumber)return null;
+    save('jarvisWhats',cfg);
+  }
+  return cfg;
+}
+async function sendWhats(text,to){
+  let cfg=await whatsCfg();if(!cfg)return;
+  try{
+    let r=await fetch('https://graph.facebook.com/v21.0/'+cfg.phoneId+'/messages',{
+      method:'POST',
+      headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},
+      body:JSON.stringify({messaging_product:'whatsapp',to:to||cfg.myNumber,
+        type:'text',text:{body:text}})
+    });
+    let j=await r.json();
+    if(j.error)throw new Error(j.error.message);
+    status.textContent='اتبعت واتساب';
+  }catch(e){status.textContent='واتساب مبعتش: '+e.message}
+}
+async function testWhats(){
+  let cfg=await whatsCfg();if(!cfg)return;
+  try{
+    let r=await fetch('https://graph.facebook.com/v21.0/'+cfg.phoneId+'/messages',{
+      method:'POST',
+      headers:{Authorization:'Bearer '+cfg.token,'Content-Type':'application/json'},
+      body:JSON.stringify({messaging_product:'whatsapp',to:cfg.myNumber,
+        type:'template',template:{name:'hello_world',language:{code:'en_US'}}})
+    });
+    let j=await r.json();
+    if(j.error)throw new Error(j.error.message);
+    status.textContent='اتبعتت رسالة التجربة على رقمك الشخصي';
+  }catch(e){status.textContent='التجربة فشلت: '+e.message}
+}
+const _doActionWhats=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionWhats(t);
+  if(/جرب واتساب|اختبر واتساب/.test(t)){testWhats();return 1}
+  let m=t.match(/ابعتلي واتساب\s+(.+)/);
+  if(m){sendWhats(m[1]);return 1}
+  return _doActionWhats(t);
+};
+actBtn('💬 تجربة واتساب بيزنس',testWhats);
+// ===== نهاية إرسال واتساب بيزنس =====</script></body></html>
