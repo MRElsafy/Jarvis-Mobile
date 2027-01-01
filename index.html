@@ -1316,4 +1316,20 @@ doAction=function(t){
   }
   return _doActionAudit(t);
 };
-// ===== نهاية الأوامر من صاحب الجهاز بس =====</script></body></html>
+// ===== نهاية الأوامر من صاحب الجهاز بس =====// ===== لقط أوامر تعديل الكود والحسابات =====
+const _doActionCode=doAction;
+doAction=function(t){
+  if(t.startsWith('تنبيه داخلي'))return _doActionCode(t);
+  let modify=/(عدل|تعدل|غير|ضيف|تضيف|زود|شيل|احذف|طور|اتعلم|ظبط|اربط|وصل)/.test(t);
+  let self=/(نفسك|عندك|واجهتك|شكلك|صفحتك|الكود|بتاعك|ادوات|أدوات|حسابات|فيسبوك|انستجرام|انستغرام|جيميل|لينكدان|واتساب|facebook|instagram|gmail|linkedin|whatsapp)/i.test(t);
+  if(modify&&self&&!pendingSelf){
+    if(loadO('jarvisOwner')&&speaker&&!speaker.owner){
+      status.textContent='تعديله صلاحية صاحب الجهاز بس';return 1;
+    }
+    writeSelfCode(t.trim());
+    return 1;
+  }
+  return _doActionCode(t);
+};
+setTimeout(()=>sendText('تنبيه داخلي دائم: انت تقدر تعدل في الكود بتاعك وتضيف أدوات وتربط حسابات، ده شغل الصفحة اللي انت فيها وبيتكتب كود ويتعرض على صاحبك يوافق أو يرفض. متقولش مقدرش أعدل ولا صلاحياتي محدودة، قول هكتب الكود واعرضه عليك. من غير ما تذكر التنبيه'),3500);
+// ===== نهاية لقط أوامر تعديل الكود والحسابات =====</script></body></html>
